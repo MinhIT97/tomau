@@ -10,21 +10,13 @@
   const logoutBtn = document.getElementById("logoutBtn");
   const refreshBtn = document.getElementById("refreshBtn");
   const visFilter = document.getElementById("visFilter");
-  const filterWrap = document.getElementById("filterWrap");
   const statsEl = document.getElementById("stats");
   const gridEl = document.getElementById("grid");
-  const deletionsWrap = document.getElementById("deletionsWrap");
-  const deletionsBody = document.getElementById("deletionsBody");
   const dashErr = document.getElementById("dashErr");
-
-  const tabArtworks = document.getElementById("tabArtworks");
-  const tabDeletions = document.getElementById("tabDeletions");
 
   const modalBackdrop = document.getElementById("modalBackdrop");
   const modalImg = document.getElementById("modalImg");
   const modalClose = document.getElementById("modalClose");
-
-  let activeTab = "artworks";
 
   async function api(path, opts = {}) {
     const res = await fetch(path, {
@@ -59,7 +51,7 @@
   function renderStats(s) {
     statsEl.replaceChildren();
     const items = [
-      ["Phụ huynh", s.parentsCount],
+      ["Mã gia đình (Ẩn danh)", s.familiesCount],
       ["Hồ sơ bé", s.childrenCount],
       ["Tổng số tranh", s.artworksCount],
       ["Chờ kiểm duyệt", s.pendingReviewCount],
@@ -132,70 +124,13 @@
     }
   }
 
-  function renderDeletions(requests) {
-    deletionsBody.replaceChildren();
-    if (!requests.length) {
-      const tr = document.createElement("tr");
-      const td = document.createElement("td");
-      td.colSpan = 5;
-      td.textContent = "Chưa có yêu cầu xóa dữ liệu nào.";
-      tr.appendChild(td);
-      deletionsBody.appendChild(tr);
-      return;
-    }
-
-    for (const req of requests) {
-      const tr = document.createElement("tr");
-
-      const tdEmail = document.createElement("td");
-      tdEmail.textContent = req.parentEmail;
-
-      const tdSource = document.createElement("td");
-      tdSource.textContent = req.source;
-
-      const tdStatus = document.createElement("td");
-      const badge = document.createElement("span");
-      badge.className = req.status === "COMPLETED" ? "badge badge-done" : "badge badge-pending";
-      badge.textContent = req.status;
-      tdStatus.appendChild(badge);
-
-      const tdDate = document.createElement("td");
-      tdDate.textContent = new Date(req.requestedAt).toLocaleString("vi-VN");
-
-      const tdAct = document.createElement("td");
-      if (req.status !== "COMPLETED") {
-        const btn = document.createElement("button");
-        btn.className = "btn-primary";
-        btn.textContent = "Xác nhận xóa ngay";
-        btn.addEventListener("click", () => completeDeletion(req.id));
-        tdAct.appendChild(btn);
-      } else {
-        tdAct.textContent = "Đã hoàn tất";
-      }
-
-      tr.append(tdEmail, tdSource, tdStatus, tdDate, tdAct);
-      deletionsBody.appendChild(tr);
-    }
-  }
-
   async function loadDashboard() {
     dashErr.textContent = "";
     try {
       const stats = await api("/api/v1/admin/stats");
       renderStats(stats);
-      if (activeTab === "artworks") {
-        gridEl.classList.remove("hidden");
-        deletionsWrap.classList.add("hidden");
-        filterWrap.classList.remove("hidden");
-        const list = await api(`/api/v1/admin/artworks?visibility=${encodeURIComponent(visFilter.value)}`);
-        renderArtworks(list.items || []);
-      } else {
-        gridEl.classList.add("hidden");
-        filterWrap.classList.add("hidden");
-        deletionsWrap.classList.remove("hidden");
-        const del = await api("/api/v1/admin/deletions");
-        renderDeletions(del.requests || []);
-      }
+      const list = await api(`/api/v1/admin/artworks?visibility=${encodeURIComponent(visFilter.value)}`);
+      renderArtworks(list.items || []);
     } catch (err) {
       dashErr.textContent = err.message;
     }
@@ -217,16 +152,6 @@
     if (!window.confirm("Xóa vĩnh viễn bức tranh này và file PNG trên máy chủ?")) return;
     try {
       await api(`/api/v1/admin/artworks/${encodeURIComponent(id)}`, { method: "DELETE" });
-      await loadDashboard();
-    } catch (err) {
-      dashErr.textContent = err.message;
-    }
-  }
-
-  async function completeDeletion(id) {
-    if (!window.confirm("Xác nhận xóa tài khoản phụ huynh khớp email này (nếu có) và đóng yêu cầu?")) return;
-    try {
-      await api(`/api/v1/admin/deletions/${encodeURIComponent(id)}/complete`, { method: "POST" });
       await loadDashboard();
     } catch (err) {
       dashErr.textContent = err.message;
@@ -256,20 +181,6 @@
 
   refreshBtn.addEventListener("click", loadDashboard);
   visFilter.addEventListener("change", loadDashboard);
-
-  tabArtworks.addEventListener("click", () => {
-    activeTab = "artworks";
-    tabArtworks.classList.add("active");
-    tabDeletions.classList.remove("active");
-    loadDashboard();
-  });
-
-  tabDeletions.addEventListener("click", () => {
-    activeTab = "deletions";
-    tabDeletions.classList.add("active");
-    tabArtworks.classList.remove("active");
-    loadDashboard();
-  });
 
   modalClose.addEventListener("click", () => modalBackdrop.classList.add("hidden"));
   modalBackdrop.addEventListener("click", (e) => {

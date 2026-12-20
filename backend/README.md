@@ -1,7 +1,9 @@
-# Backend & Docker Stack — Bé Tập Tô (`vn.tomau.kids`)
+# Backend & Docker Stack (Zero-PII) — Bé Tập Tô (`vn.tomau.kids`)
+
+Kiến trúc **Zero-PII (Không thu thập dữ liệu cá nhân)**: không có tài khoản email, không mật khẩu, không số điện thoại, không tên thật và tắt log IP truy cập trên Nginx (`access_log off;`). Đồng bộ tùy chọn chỉ sử dụng **Mã gia đình ẩn danh** (`TOMAU-XXXX-XXXX`).
 
 Hạ tầng chạy bằng **Docker Compose** gồm:
-- `postgres` (`PostgreSQL 16`): Lưu tài khoản phụ huynh, hồ sơ bé (ẩn danh), metadata tranh, lượt thả tim & yêu cầu xóa dữ liệu.
+- `postgres` (`PostgreSQL 16`): Lưu `FamilySpace` (chỉ giữ mã băm SHA-256 của `syncCode`), `ChildProfile` (biệt danh ẩn danh), `Artwork` (metadata tranh), và `ArtworkReaction` (lượt thả tim/vỗ tay).
 - `api` (`Node.js 22 + TypeScript + Fastify + Prisma`): REST API `/api/v1/*`.
 - `nginx` (`nginx:alpine`): Phục vụ `website/` tại `/`, Admin kiểm duyệt tranh tại `/admin/`, ảnh tĩnh từ Docker Volume `/data/artworks` tại `/media/`, và reverse proxy `/api/`.
 
@@ -11,11 +13,12 @@ Hạ tầng chạy bằng **Docker Compose** gồm:
 cd backend
 cp .env.example .env
 # Sửa JWT_SECRET, ADMIN_KEY và POSTGRES_PASSWORD trong .env
+# Nếu trước đó đã chạy bản DB cũ có bảng parents, xóa volume cũ trước: docker compose down -v
 docker compose up -d --build
 ```
 
 Sau khi chạy:
-- Website giới thiệu & Chính sách bảo mật & Xóa tài khoản: `http://<ip-hoac-domain>:8080/`
+- Website giới thiệu & Chính sách bảo mật & Xóa dữ liệu theo mã: `http://<ip-hoac-domain>:8080/`
 - Trang Admin kiểm duyệt tranh: `http://<ip-hoac-domain>:8080/admin/`
 - API Healthcheck: `http://<ip-hoac-domain>:8080/api/v1/health`
 
@@ -23,10 +26,12 @@ Sau khi chạy:
 
 ```powershell
 Set-Location "c:\laragon\www\tomau\backend\api"
+$env:DATABASE_URL = "postgresql://build:build@localhost:5432/build?schema=public"
 npm.cmd install
+npx.cmd prisma validate
 npx.cmd prisma generate
 npm.cmd run build
 npm.cmd test
 ```
 
-> Lưu ý: Để triển khai ra Internet cho CH Play, trỏ domain qua Cloudflare hoặc Nginx Proxy Manager / Certbot SSL để bật HTTPS (`https://...`).
+> Lưu ý: Để triển khai ra Internet cho CH Play, trỏ domain qua Cloudflare hoặc Nginx Proxy Manager / Certbot SSL để bật HTTPS (`https://tomau.minhnv.work/`).

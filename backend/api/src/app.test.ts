@@ -38,7 +38,7 @@ function buildMultipartPayload(fields: Record<string, string>, files: Record<str
   };
 }
 
-test("Full family flow: consent registration, child profile, PNG upload, moderation, reactions, and full account deletion", async () => {
+test("Zero-PII family flow: anonymous sync code, child profile, PNG upload, HttpOnly admin moderation, reactions, and sync-code deletion", async () => {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "betapto-test-"));
   const config = {
     ...loadConfig(),
@@ -56,23 +56,26 @@ test("Full family flow: consent registration, child profile, PNG upload, moderat
     const health = await app.inject({ method: "GET", url: "/api/v1/health" });
     assert.equal(health.statusCode, 200);
 
-    // 2. Reject register without parentConsent: true
-    const noConsent = await app.inject({
+    // 2. Create anonymous family space (zero PII)
+    const createRes = await app.inject({
       method: "POST",
-      url: "/api/v1/auth/register",
-      payload: { email: "mom@example.com", password: "password123", displayName: "Mẹ Na", parentConsent: false }
+      url: "/api/v1/family/create"
     });
-    assert.equal(noConsent.statusCode, 400);
-
-    // 3. Register parent with verified consent
-    const reg = await app.inject({
-      method: "POST",
-      url: "/api/v1/auth/register",
-      payload: { email: "mom@example.com", password: "password123", displayName: "Mẹ Na", parentConsent: true }
-    });
-    assert.equal(reg.statusCode, 201);
-    const { token, parent } = reg.json();
+    assert.equal(createRes.statusCode, 201);
+    const { token, syncCode, familyId } = createRes.json();
     assert.ok(token);
+    assert.ok(familyId);
+    assert.match(syncCode, /^TOMAU-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+
+    // 3. Connect using the anonymous syncCode (case-insensitive / trimmed)
+    const connectRes = await app.inject({
+      method: "POST",
+      url: "/api/v1/family/connect",
+      payload: { syncCode: `  ${syncCode.toLowerCase()}  ` }
+    });
+    assert.equal(connectRes.statusCode, 200);
+    assert.equal(connectRes.json().familyId, familyId);
+    assert.ok(connectRes.json().token);
 
     // 4. Create anonymous child profile
     const childRes = await app.inject({
@@ -113,7 +116,7 @@ test("Full family flow: consent registration, child profile, PNG upload, moderat
     assert.equal(artwork.visibility, "PRIVATE");
 
     // Verify file exists on disk
-    const compositeDiskPath = path.join(tempDir, parent.id, artwork.id, "composite.png");
+    const compositeDiskPath = path.join(tempDir, familyId, artwork.id, "composite.png");
     await fs.access(compositeDiskPath);
 
     // 7. Showcase should NOT show PRIVATE or PENDING_REVIEW artworks
@@ -131,7 +134,7 @@ test("Full family flow: consent registration, child profile, PNG upload, moderat
     showcase = await app.inject({ method: "GET", url: "/api/v1/showcase" });
     assert.equal(showcase.json().items.length, 0);
 
-    // 8. Admin auth via HttpOnly cookie + security headers + rate limiting
+    // 8. Admin auth via HttpOnly cookie + security headers + stats
     const unauthAdmin = await app.inject({ method: "GET", url: "/api/v1/admin/stats" });
     assert.equal(unauthAdmin.statusCode, 401);
     assert.equal(unauthAdmin.headers["x-content-type-options"], "nosniff");
@@ -162,6 +165,15 @@ test("Full family flow: consent registration, child profile, PNG upload, moderat
       headers: { cookie: cookiePair }
     });
     assert.equal(adminMe.statusCode, 200);
+
+    const stats = await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/stats",
+      headers: { cookie: cookiePair }
+    });
+    assert.equal(stats.statusCode, 200);
+    assert.equal(stats.json().familiesCount, 1);
+    assert.equal(stats.json().pendingReviewCount, 1);
 
     const approve = await app.inject({
       method: "POST",
@@ -194,43 +206,35 @@ test("Full family flow: consent registration, child profile, PNG upload, moderat
       headers: { authorization: `Bearer ${token}` },
       payload: { reactionType: "AWESOME" }
     });
+    assert.equal(cheer.statusCode, 200);
     assert.equal(cheer.json().cheersCount, 1);
 
-    // 10. Support deletion request (without password) -> Admin completes deletion & wipes files
+    // 10. Instant family deletion via anonymous syncCode wipes files & data
+    const badFormatDel = await app.inject({
+      method: "POST",
+      url: "/api/v1/public/delete-family",
+      payload: { syncCode: "INVALID-CODE" }
+    });
+    assert.equal(badFormatDel.statusCode, 400);
+
     const reqDel = await app.inject({
       method: "POST",
-      url: "/api/v1/public/delete-account",
-      payload: { email: "mom@example.com" }
+      url: "/api/v1/public/delete-family",
+      payload: { syncCode }
     });
     assert.equal(reqDel.statusCode, 200);
-    assert.equal(reqDel.json().status, "PENDING_SUPPORT");
-
-    const delList = await app.inject({
-      method: "GET",
-      url: "/api/v1/admin/deletions",
-      headers: { cookie: cookiePair }
-    });
-    assert.equal(delList.statusCode, 200);
-    const reqId = delList.json().requests[0].id;
-
-    const completeDel = await app.inject({
-      method: "POST",
-      url: `/api/v1/admin/deletions/${reqId}/complete`,
-      headers: { cookie: cookiePair }
-    });
-    assert.equal(completeDel.statusCode, 200);
-    assert.equal(completeDel.json().log.status, "COMPLETED");
+    assert.equal(reqDel.json().status, "COMPLETED");
 
     // Verify file folder was wiped from disk
     await assert.rejects(fs.access(compositeDiskPath));
 
-    // Verify login fails after deletion
-    const loginAfter = await app.inject({
+    // Verify connect returns 404 after deletion
+    const connectAfter = await app.inject({
       method: "POST",
-      url: "/api/v1/auth/login",
-      payload: { email: "mom@example.com", password: "password123" }
+      url: "/api/v1/family/connect",
+      payload: { syncCode }
     });
-    assert.equal(loginAfter.statusCode, 401);
+    assert.equal(connectAfter.statusCode, 404);
 
     // 11. Brute-force protection triggers 429 after repeated admin login attempts
     let hit429 = false;

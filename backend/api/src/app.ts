@@ -4,7 +4,13 @@ import multipart from "@fastify/multipart";
 import Fastify, { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { AppConfig } from "./config";
-import { hashPassword, isValidAdminKey, signAccessToken, verifyAccessToken, verifyPassword } from "./auth";
+import {
+  generateAnonymousSyncCode,
+  hashSyncCode,
+  isValidAdminKey,
+  signFamilyToken,
+  verifyFamilyToken
+} from "./auth";
 import { LocalArtworkStorage } from "./files";
 import {
   ADMIN_COOKIE_NAME,
@@ -18,22 +24,12 @@ import { ArtworkRecord, BackendStore, ShowcaseItem, Visibility } from "./store";
 
 declare module "fastify" {
   interface FastifyRequest {
-    authParent?: { sub: string; email: string };
+    authFamilyId?: string;
   }
 }
 
-const registerSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(6).max(128),
-  displayName: z.string().trim().min(1).max(60),
-  parentConsent: z.literal(true, {
-    errorMap: () => ({ message: "Parental consent is required" })
-  })
-});
-
-const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1)
+const syncCodeSchema = z.object({
+  syncCode: z.string().trim().regex(/^TOMAU-[A-Z0-9]{4}-[A-Z0-9]{4}$/i, "Mã đồng bộ có dạng TOMAU-XXXX-XXXX")
 });
 
 const adminLoginSchema = z.object({
@@ -56,11 +52,6 @@ const decisionSchema = z.object({
   decision: z.enum(["APPROVED", "REJECTED"])
 });
 
-const publicDeleteSchema = z.object({
-  email: z.string().email(),
-  password: z.string().optional()
-});
-
 export function buildApp(deps: {
   config: AppConfig;
   store: BackendStore;
@@ -70,7 +61,7 @@ export function buildApp(deps: {
   const app = Fastify({ logger: false, trustProxy: true });
 
   const adminLoginLimiter = new SlidingWindowLimiter(8, 15 * 60 * 1000);
-  const authLimiter = new SlidingWindowLimiter(20, 15 * 60 * 1000);
+  const publicLimiter = new SlidingWindowLimiter(25, 15 * 60 * 1000);
 
   app.register(cors, {
     origin: config.corsOrigin === "*" ? true : config.corsOrigin.split(",").map((s) => s.trim()),
@@ -85,17 +76,15 @@ export function buildApp(deps: {
     }
   });
 
-  // Defensive security headers on all API responses
   app.addHook("onSend", async (request, reply, payload) => {
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("X-Frame-Options", "DENY");
-    if (request.url.startsWith("/api/v1/admin") || request.url.startsWith("/api/v1/auth")) {
+    if (request.url.startsWith("/api/v1/admin") || request.url.startsWith("/api/v1/family")) {
       reply.header("Cache-Control", "no-store");
     }
     return payload;
   });
 
-  // Sanitize unexpected internal errors so stack traces never leak
   app.setErrorHandler((error, _request, reply) => {
     const status = typeof (error as { statusCode?: number }).statusCode === "number"
       ? (error as { statusCode: number }).statusCode
@@ -147,30 +136,28 @@ export function buildApp(deps: {
     return true;
   }
 
-  async function requireAuth(request: FastifyRequest, reply: FastifyReply) {
+  async function requireFamily(request: FastifyRequest, reply: FastifyReply) {
     const header = request.headers.authorization;
     if (!header?.startsWith("Bearer ")) {
       return reply.code(401).send({ error: "Missing authorization token" });
     }
     const token = header.slice(7).trim();
-    const payload = verifyAccessToken(token, config.jwtSecret);
+    const payload = verifyFamilyToken(token, config.jwtSecret);
     if (!payload) {
       return reply.code(401).send({ error: "Invalid or expired token" });
     }
-    const parent = await store.findParentById(payload.sub);
-    if (!parent) {
-      return reply.code(401).send({ error: "Account not found" });
+    const family = await store.findFamilyById(payload.sub);
+    if (!family) {
+      return reply.code(401).send({ error: "Family space not found" });
     }
-    request.authParent = payload;
+    request.authFamilyId = payload.sub;
   }
 
   async function requireAdmin(request: FastifyRequest, reply: FastifyReply) {
-    // Option 1: HttpOnly signed session cookie from Admin Portal login
     const sessionCookie = parseCookie(request.headers.cookie, ADMIN_COOKIE_NAME);
     if (sessionCookie && verifyAdminSessionToken(sessionCookie, config.jwtSecret)) {
       return;
     }
-    // Option 2: Direct header key for CLI/automation
     const key = request.headers["x-admin-key"];
     const provided = Array.isArray(key) ? key[0] : key;
     if (isValidAdminKey(provided, config.adminKey)) {
@@ -182,153 +169,118 @@ export function buildApp(deps: {
   // ---- Health ----
   app.get("/api/v1/health", async () => ({
     ok: true,
-    service: "betapto-api"
+    service: "betapto-api",
+    privacyMode: "zero-pii-anonymous"
   }));
 
-  // ---- Parent Auth ----
-  app.post("/api/v1/auth/register", async (request, reply) => {
-    if (!applyRateLimit(authLimiter, request, reply)) return;
-    const parsed = registerSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: "Validation failed", details: parsed.error.flatten() });
-    }
-    const { email, password, displayName } = parsed.data;
-    const existing = await store.findParentByEmail(email);
-    if (existing) {
-      return reply.code(409).send({ error: "Email is already registered" });
-    }
-    const parent = await store.createParent({
-      email,
-      passwordHash: hashPassword(password),
-      displayName
-    });
-    const token = signAccessToken({ sub: parent.id, email: parent.email }, config.jwtSecret);
+  // ---- Anonymous Family Sync (NO email, NO phone, NO name!) ----
+  app.post("/api/v1/family/create", async (request, reply) => {
+    if (!applyRateLimit(publicLimiter, request, reply)) return;
+    const syncCode = generateAnonymousSyncCode();
+    const family = await store.createFamily(hashSyncCode(syncCode));
+    const token = signFamilyToken(family.id, config.jwtSecret);
     return reply.code(201).send({
       token,
-      parent: {
-        id: parent.id,
-        email: parent.email,
-        displayName: parent.displayName,
-        consentVerifiedAt: parent.consentVerifiedAt
-      }
+      syncCode,
+      familyId: family.id
     });
   });
 
-  app.post("/api/v1/auth/login", async (request, reply) => {
-    if (!applyRateLimit(authLimiter, request, reply)) return;
-    const parsed = loginSchema.safeParse(request.body);
+  app.post("/api/v1/family/connect", async (request, reply) => {
+    if (!applyRateLimit(publicLimiter, request, reply)) return;
+    const parsed = syncCodeSchema.safeParse(request.body);
     if (!parsed.success) {
-      return reply.code(400).send({ error: "Validation failed" });
+      return reply.code(400).send({ error: "Invalid sync code format" });
     }
-    const { email, password } = parsed.data;
-    const parent = await store.findParentByEmail(email);
-    if (!parent || !verifyPassword(password, parent.passwordHash)) {
-      return reply.code(401).send({ error: "Invalid email or password" });
+    const family = await store.findFamilyBySyncHash(hashSyncCode(parsed.data.syncCode));
+    if (!family) {
+      return reply.code(404).send({ error: "Sync code not found" });
     }
-    const token = signAccessToken({ sub: parent.id, email: parent.email }, config.jwtSecret);
+    const token = signFamilyToken(family.id, config.jwtSecret);
+    const children = await store.listChildren(family.id);
     return {
       token,
-      parent: {
-        id: parent.id,
-        email: parent.email,
-        displayName: parent.displayName,
-        consentVerifiedAt: parent.consentVerifiedAt
-      }
-    };
-  });
-
-  app.get("/api/v1/auth/me", { preHandler: requireAuth }, async (request) => {
-    const parent = await store.findParentById(request.authParent!.sub);
-    const children = await store.listChildren(request.authParent!.sub);
-    return {
-      parent: parent
-        ? { id: parent.id, email: parent.email, displayName: parent.displayName }
-        : null,
+      familyId: family.id,
       children
     };
   });
 
-  // ---- Account Deletion (In-App & Web Form) ----
-  app.delete("/api/v1/account", { preHandler: requireAuth }, async (request) => {
-    const parentId = request.authParent!.sub;
-    await store.deleteParentCascade(parentId, "IN_APP");
-    await storage.deleteParentFolder(parentId);
-    return { deleted: true };
-  });
-
-  app.post("/api/v1/public/delete-account", async (request, reply) => {
-    if (!applyRateLimit(authLimiter, request, reply)) return;
-    const parsed = publicDeleteSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: "Vui lòng nhập email hợp lệ / Valid email required" });
-    }
-    const { email, password } = parsed.data;
-    const parent = await store.findParentByEmail(email);
-
-    if (parent && password && verifyPassword(password, parent.passwordHash)) {
-      await store.deleteParentCascade(parent.id, "WEB_FORM");
-      await storage.deleteParentFolder(parent.id);
-      return {
-        status: "COMPLETED",
-        message: "Tài khoản, hồ sơ bé và toàn bộ tranh trên máy chủ đã được xóa vĩnh viễn."
-      };
-    }
-
-    if (parent && password && !verifyPassword(password, parent.passwordHash)) {
-      return reply.code(401).send({
-        error: "Mật khẩu không đúng. Nếu quên mật khẩu, hãy bỏ trống ô mật khẩu để gửi yêu cầu hỗ trợ."
-      });
-    }
-
-    await store.logDeletionRequest(email, "PENDING_SUPPORT", "WEB_FORM");
+  app.get("/api/v1/family/me", { preHandler: requireFamily }, async (request) => {
+    const children = await store.listChildren(request.authFamilyId!);
     return {
-      status: "PENDING_SUPPORT",
-      message: "Đã ghi nhận yêu cầu xóa dữ liệu. Đội ngũ hỗ trợ sẽ xử lý và phản hồi qua email trong vòng 48 giờ."
+      familyId: request.authFamilyId,
+      children
     };
   });
 
-  // ---- Child Profiles (No PII!) ----
-  app.get("/api/v1/children", { preHandler: requireAuth }, async (request) => {
-    const children = await store.listChildren(request.authParent!.sub);
+  app.delete("/api/v1/family", { preHandler: requireFamily }, async (request) => {
+    const familyId = request.authFamilyId!;
+    await store.deleteFamilyCascade(familyId);
+    await storage.deleteParentFolder(familyId);
+    return { deleted: true };
+  });
+
+  // Public web deletion endpoint using anonymous sync code (Zero-PII!)
+  app.post("/api/v1/public/delete-family", async (request, reply) => {
+    if (!applyRateLimit(publicLimiter, request, reply)) return;
+    const parsed = syncCodeSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: "Mã đồng bộ phải có dạng TOMAU-XXXX-XXXX" });
+    }
+    const family = await store.findFamilyBySyncHash(hashSyncCode(parsed.data.syncCode));
+    if (family) {
+      await store.deleteFamilyCascade(family.id);
+      await storage.deleteParentFolder(family.id);
+    }
+    // Generic response regardless of existence to avoid enumeration
+    return {
+      status: "COMPLETED",
+      message: "Nếu mã đồng bộ tồn tại trên máy chủ, toàn bộ dữ liệu tranh và hồ sơ gắn với mã đó đã được xóa vĩnh viễn."
+    };
+  });
+
+  // ---- Anonymous Child Profiles (No PII!) ----
+  app.get("/api/v1/children", { preHandler: requireFamily }, async (request) => {
+    const children = await store.listChildren(request.authFamilyId!);
     return { children };
   });
 
-  app.post("/api/v1/children", { preHandler: requireAuth }, async (request, reply) => {
+  app.post("/api/v1/children", { preHandler: requireFamily }, async (request, reply) => {
     const parsed = childSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: "Validation failed", details: parsed.error.flatten() });
     }
-    const existing = await store.listChildren(request.authParent!.sub);
+    const existing = await store.listChildren(request.authFamilyId!);
     if (existing.length >= 8) {
-      return reply.code(400).send({ error: "Maximum 8 child profiles per parent account" });
+      return reply.code(400).send({ error: "Maximum 8 child profiles per family space" });
     }
     const child = await store.createChild({
-      parentId: request.authParent!.sub,
+      familyId: request.authFamilyId!,
       ...parsed.data
     });
     return reply.code(201).send({ child });
   });
 
-  app.delete("/api/v1/children/:id", { preHandler: requireAuth }, async (request, reply) => {
+  app.delete("/api/v1/children/:id", { preHandler: requireFamily }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const child = await store.findChildById(id);
-    if (!child || child.parentId !== request.authParent!.sub) {
+    if (!child || child.familyId !== request.authFamilyId) {
       return reply.code(404).send({ error: "Child profile not found" });
     }
-    const deletedArtworkIds = await store.deleteChild(request.authParent!.sub, id);
+    const deletedArtworkIds = await store.deleteChild(request.authFamilyId!, id);
     await Promise.all(
-      deletedArtworkIds.map((artId) => storage.deleteArtworkFolder(request.authParent!.sub, artId))
+      deletedArtworkIds.map((artId) => storage.deleteArtworkFolder(request.authFamilyId!, artId))
     );
     return { deleted: true };
   });
 
   // ---- Artworks Upload & Cloud Sync ----
-  app.get("/api/v1/artworks/mine", { preHandler: requireAuth }, async (request) => {
-    const rows = await store.listParentArtworks(request.authParent!.sub);
+  app.get("/api/v1/artworks/mine", { preHandler: requireFamily }, async (request) => {
+    const rows = await store.listFamilyArtworks(request.authFamilyId!);
     return { artworks: rows.map(serializeArtwork) };
   });
 
-  app.post("/api/v1/artworks", { preHandler: requireAuth }, async (request, reply) => {
+  app.post("/api/v1/artworks", { preHandler: requireFamily }, async (request, reply) => {
     const fields: Record<string, string> = {};
     const files: Record<string, Buffer> = {};
 
@@ -358,20 +310,20 @@ export function buildApp(deps: {
     }
 
     const child = await store.findChildById(parsedMeta.data.childId);
-    if (!child || child.parentId !== request.authParent!.sub) {
-      return reply.code(403).send({ error: "Child profile does not belong to your account" });
+    if (!child || child.familyId !== request.authFamilyId) {
+      return reply.code(403).send({ error: "Child profile does not belong to this family space" });
     }
 
-    const parentId = request.authParent!.sub;
+    const familyId = request.authFamilyId!;
     const artworkId = crypto.randomUUID();
 
     try {
-      const compositePath = await storage.savePng(parentId, artworkId, "composite", files.composite);
+      const compositePath = await storage.savePng(familyId, artworkId, "composite", files.composite);
       const fillPath = files.fill
-        ? await storage.savePng(parentId, artworkId, "fill", files.fill)
+        ? await storage.savePng(familyId, artworkId, "fill", files.fill)
         : null;
       const overlayPath = files.overlay
-        ? await storage.savePng(parentId, artworkId, "overlay", files.overlay)
+        ? await storage.savePng(familyId, artworkId, "overlay", files.overlay)
         : null;
 
       const artwork = await store.createArtwork({
@@ -386,30 +338,30 @@ export function buildApp(deps: {
       });
       return reply.code(201).send({ artwork: serializeArtwork(artwork) });
     } catch (err) {
-      await storage.deleteArtworkFolder(parentId, artworkId);
+      await storage.deleteArtworkFolder(familyId, artworkId);
       const message = err instanceof Error ? err.message : "Upload failed";
       return reply.code(400).send({ error: message });
     }
   });
 
-  app.post("/api/v1/artworks/:id/submit", { preHandler: requireAuth }, async (request, reply) => {
+  app.post("/api/v1/artworks/:id/submit", { preHandler: requireFamily }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const found = await store.findArtworkOwner(id);
-    if (!found || found.parentId !== request.authParent!.sub) {
+    if (!found || found.familyId !== request.authFamilyId) {
       return reply.code(404).send({ error: "Artwork not found" });
     }
     const updated = await store.updateArtworkVisibility(id, "PENDING_REVIEW");
     return { artwork: updated ? serializeArtwork(updated) : null };
   });
 
-  app.delete("/api/v1/artworks/:id", { preHandler: requireAuth }, async (request, reply) => {
+  app.delete("/api/v1/artworks/:id", { preHandler: requireFamily }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const found = await store.findArtworkOwner(id);
-    if (!found || found.parentId !== request.authParent!.sub) {
+    if (!found || found.familyId !== request.authFamilyId) {
       return reply.code(404).send({ error: "Artwork not found" });
     }
     await store.deleteArtwork(id);
-    await storage.deleteArtworkFolder(found.parentId, id);
+    await storage.deleteArtworkFolder(found.familyId, id);
     return { deleted: true };
   });
 
@@ -418,25 +370,25 @@ export function buildApp(deps: {
     const query = request.query as { pageId?: string; sort?: string };
     const authHeader = request.headers.authorization;
     const viewer = authHeader?.startsWith("Bearer ")
-      ? verifyAccessToken(authHeader.slice(7).trim(), config.jwtSecret)
+      ? verifyFamilyToken(authHeader.slice(7).trim(), config.jwtSecret)
       : null;
 
     const sort = query.sort === "recent" ? "recent" : "popular";
     const items = await store.listShowcase({
       pageId: query.pageId || undefined,
       sort,
-      viewerParentId: viewer?.sub
+      viewerFamilyId: viewer?.sub
     });
     return { items: items.map(serializeShowcase) };
   });
 
-  app.post("/api/v1/artworks/:id/react", { preHandler: requireAuth }, async (request, reply) => {
+  app.post("/api/v1/artworks/:id/react", { preHandler: requireFamily }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const parsed = reactionSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: "Invalid reaction type" });
     }
-    const result = await store.toggleOrAddReaction(id, request.authParent!.sub, parsed.data.reactionType);
+    const result = await store.toggleOrAddReaction(id, request.authFamilyId!, parsed.data.reactionType);
     if (!result) {
       return reply.code(404).send({ error: "Approved artwork not found" });
     }
@@ -464,7 +416,7 @@ export function buildApp(deps: {
     authenticated: true
   }));
 
-  // ---- Admin Moderation & Deletion Audit ----
+  // ---- Admin Moderation ----
   app.get("/api/v1/admin/stats", { preHandler: requireAdmin }, async () => {
     return store.getStats();
   });
@@ -499,25 +451,8 @@ export function buildApp(deps: {
       return reply.code(404).send({ error: "Artwork not found" });
     }
     await store.deleteArtwork(id);
-    await storage.deleteArtworkFolder(found.parentId, id);
+    await storage.deleteArtworkFolder(found.familyId, id);
     return { deleted: true };
-  });
-
-  app.get("/api/v1/admin/deletions", { preHandler: requireAdmin }, async () => {
-    const requests = await store.listDeletionRequests();
-    return { requests };
-  });
-
-  app.post("/api/v1/admin/deletions/:id/complete", { preHandler: requireAdmin }, async (request, reply) => {
-    const { id } = request.params as { id: string };
-    const res = await store.completeDeletionRequest(id);
-    if (!res) {
-      return reply.code(404).send({ error: "Deletion request not found" });
-    }
-    if (res.deletedParentId) {
-      await storage.deleteParentFolder(res.deletedParentId);
-    }
-    return { log: res.log };
   });
 
   return app;

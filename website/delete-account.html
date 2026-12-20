@@ -51,12 +51,11 @@
       </ul>
       <p><em>Lưu ý: Các ảnh đã được phụ huynh chủ động xuất ra Thư viện ảnh máy (<code>Pictures/BeTapTo</code>) có thể xóa trực tiếp trong ứng dụng Ảnh / Thư viện của điện thoại.</em></p>
 
-      <h2>3. Yêu cầu xóa tài khoản Cloud trực tuyến (nếu phụ huynh đã đăng ký đồng bộ)</h2>
-      <p>Nếu bạn đã tạo tài khoản Phụ huynh để đồng bộ tranh qua đám mây ở phiên bản hỗ trợ Cloud, nhập email (và mật khẩu để xóa tức thì toàn bộ tài khoản, hồ sơ bé và ảnh PNG trên máy chủ):</p>
+      <h2>3. Xóa Không gian đồng bộ ẩn danh trên máy chủ (nếu có dùng Mã đồng bộ)</h2>
+      <p>Hệ thống Zero-PII không thu thập email hay mật khẩu. Nếu bạn từng tạo <strong>Mã đồng bộ gia đình ẩn danh</strong> (dạng <code>TOMAU-XXXX-XXXX</code>) ở phiên bản hỗ trợ đồng bộ, hãy nhập mã để xóa ngay toàn bộ hồ sơ bé và ảnh PNG trên máy chủ:</p>
       <form id="deleteForm" class="del-form">
-        <input id="delEmail" class="del-input" type="email" required placeholder="Email tài khoản phụ huynh..." />
-        <input id="delPass" class="del-input" type="password" placeholder="Mật khẩu (bỏ trống nếu quên để gửi yêu cầu hỗ trợ)" />
-        <button type="submit" class="btn btn-primary del-btn">Gửi yêu cầu xóa tài khoản &amp; dữ liệu</button>
+        <input id="delSyncCode" class="del-input" type="text" required placeholder="Nhập mã đồng bộ (ví dụ: TOMAU-XXXX-XXXX)" />
+        <button type="submit" class="btn btn-primary del-btn">Xóa ngay toàn bộ dữ liệu theo mã</button>
         <div id="delResult" class="del-result"></div>
       </form>
 

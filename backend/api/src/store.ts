@@ -6,18 +6,15 @@ export type AppLanguage = "VI" | "EN" | "BILINGUAL";
 export type Visibility = "PRIVATE" | "PENDING_REVIEW" | "APPROVED" | "REJECTED";
 export type ReactionType = "LIKE" | "AWESOME" | "CREATIVE" | "LOVE";
 
-export interface ParentRecord {
+export interface FamilyRecord {
   id: string;
-  email: string;
-  passwordHash: string;
-  displayName: string;
-  consentVerifiedAt: Date;
+  syncCodeHash: string;
   createdAt: Date;
 }
 
 export interface ChildRecord {
   id: string;
-  parentId: string;
+  familyId: string;
   nickname: string;
   avatarEmoji: string;
   avatarBgHex: string;
@@ -43,42 +40,30 @@ export interface ArtworkRecord {
 }
 
 export interface ShowcaseItem extends ArtworkRecord {
-  parentId: string;
+  familyId: string;
   childNickname: string;
   childAvatarEmoji: string;
   childAvatarBgHex: string;
   viewerLiked: boolean;
 }
 
-export interface DeletionLogRecord {
-  id: string;
-  parentEmail: string;
-  status: string;
-  source: string;
-  requestedAt: Date;
-  completedAt: Date | null;
-}
-
 export interface BackendStore {
-  findParentByEmail(email: string): Promise<ParentRecord | null>;
-  findParentById(id: string): Promise<ParentRecord | null>;
-  createParent(input: { email: string; passwordHash: string; displayName: string }): Promise<ParentRecord>;
-  deleteParentCascade(parentId: string, source: string): Promise<DeletionLogRecord | null>;
-  logDeletionRequest(email: string, status: string, source: string): Promise<DeletionLogRecord>;
-  listDeletionRequests(): Promise<DeletionLogRecord[]>;
-  completeDeletionRequest(id: string): Promise<{ log: DeletionLogRecord; deletedParentId: string | null } | null>;
+  findFamilyBySyncHash(syncCodeHash: string): Promise<FamilyRecord | null>;
+  findFamilyById(id: string): Promise<FamilyRecord | null>;
+  createFamily(syncCodeHash: string): Promise<FamilyRecord>;
+  deleteFamilyCascade(familyId: string): Promise<boolean>;
 
-  listChildren(parentId: string): Promise<ChildRecord[]>;
+  listChildren(familyId: string): Promise<ChildRecord[]>;
   findChildById(childId: string): Promise<ChildRecord | null>;
   createChild(input: {
-    parentId: string;
+    familyId: string;
     nickname: string;
     avatarEmoji: string;
     avatarBgHex: string;
     ageMode: AgeMode;
     preferredLang: AppLanguage;
   }): Promise<ChildRecord>;
-  deleteChild(parentId: string, childId: string): Promise<string[]>;
+  deleteChild(familyId: string, childId: string): Promise<string[]>;
 
   createArtwork(input: {
     id: string;
@@ -90,21 +75,21 @@ export interface BackendStore {
     fillPath: string | null;
     overlayPath: string | null;
   }): Promise<ArtworkRecord>;
-  listParentArtworks(parentId: string): Promise<ArtworkRecord[]>;
-  findArtworkOwner(artworkId: string): Promise<{ artwork: ArtworkRecord; parentId: string } | null>;
+  listFamilyArtworks(familyId: string): Promise<ArtworkRecord[]>;
+  findArtworkOwner(artworkId: string): Promise<{ artwork: ArtworkRecord; familyId: string } | null>;
   updateArtworkVisibility(artworkId: string, visibility: Visibility): Promise<ArtworkRecord | null>;
   deleteArtwork(artworkId: string): Promise<void>;
 
-  listShowcase(params: { pageId?: string; sort: "popular" | "recent"; viewerParentId?: string }): Promise<ShowcaseItem[]>;
+  listShowcase(params: { pageId?: string; sort: "popular" | "recent"; viewerFamilyId?: string }): Promise<ShowcaseItem[]>;
   toggleOrAddReaction(
     artworkId: string,
-    parentId: string,
+    familyId: string,
     reactionType: ReactionType
   ): Promise<{ liked: boolean; likesCount: number; cheersCount: number } | null>;
 
   listModerationQueue(visibility?: Visibility): Promise<ShowcaseItem[]>;
   getStats(): Promise<{
-    parentsCount: number;
+    familiesCount: number;
     childrenCount: number;
     artworksCount: number;
     pendingReviewCount: number;
@@ -115,87 +100,28 @@ export interface BackendStore {
 export class PrismaBackendStore implements BackendStore {
   constructor(private readonly prisma: PrismaClient) {}
 
-  findParentByEmail(email: string) {
-    return this.prisma.parent.findUnique({ where: { email: email.toLowerCase() } });
+  findFamilyBySyncHash(syncCodeHash: string) {
+    return this.prisma.familySpace.findUnique({ where: { syncCodeHash } });
   }
 
-  findParentById(id: string) {
-    return this.prisma.parent.findUnique({ where: { id } });
+  findFamilyById(id: string) {
+    return this.prisma.familySpace.findUnique({ where: { id } });
   }
 
-  createParent(input: { email: string; passwordHash: string; displayName: string }) {
-    return this.prisma.parent.create({
-      data: {
-        email: input.email.toLowerCase(),
-        passwordHash: input.passwordHash,
-        displayName: input.displayName,
-        consentVerifiedAt: new Date()
-      }
-    });
+  createFamily(syncCodeHash: string) {
+    return this.prisma.familySpace.create({ data: { syncCodeHash } });
   }
 
-  async deleteParentCascade(parentId: string, source: string) {
-    const parent = await this.prisma.parent.findUnique({ where: { id: parentId } });
-    if (!parent) return null;
-    const now = new Date();
-    const [, log] = await this.prisma.$transaction([
-      this.prisma.parent.delete({ where: { id: parentId } }),
-      this.prisma.deletionRequest.create({
-        data: {
-          parentEmail: parent.email,
-          status: "COMPLETED",
-          source,
-          completedAt: now
-        }
-      })
-    ]);
-    return log;
+  async deleteFamilyCascade(familyId: string) {
+    const existing = await this.prisma.familySpace.findUnique({ where: { id: familyId } });
+    if (!existing) return false;
+    await this.prisma.familySpace.delete({ where: { id: familyId } });
+    return true;
   }
 
-  logDeletionRequest(email: string, status: string, source: string) {
-    return this.prisma.deletionRequest.create({
-      data: {
-        parentEmail: email.toLowerCase(),
-        status,
-        source,
-        completedAt: status === "COMPLETED" ? new Date() : null
-      }
-    });
-  }
-
-  listDeletionRequests() {
-    return this.prisma.deletionRequest.findMany({
-      orderBy: { requestedAt: "desc" },
-      take: 100
-    });
-  }
-
-  async completeDeletionRequest(id: string) {
-    const req = await this.prisma.deletionRequest.findUnique({ where: { id } });
-    if (!req) return null;
-    const parent = await this.prisma.parent.findUnique({ where: { email: req.parentEmail } });
-    const now = new Date();
-    if (parent) {
-      await this.prisma.$transaction([
-        this.prisma.parent.delete({ where: { id: parent.id } }),
-        this.prisma.deletionRequest.update({
-          where: { id },
-          data: { status: "COMPLETED", completedAt: now }
-        })
-      ]);
-      const updated = await this.prisma.deletionRequest.findUnique({ where: { id } });
-      return updated ? { log: updated, deletedParentId: parent.id } : null;
-    }
-    const updated = await this.prisma.deletionRequest.update({
-      where: { id },
-      data: { status: "COMPLETED", completedAt: now }
-    });
-    return { log: updated, deletedParentId: null };
-  }
-
-  listChildren(parentId: string) {
+  listChildren(familyId: string) {
     return this.prisma.childProfile.findMany({
-      where: { parentId },
+      where: { familyId },
       orderBy: { createdAt: "asc" }
     });
   }
@@ -205,7 +131,7 @@ export class PrismaBackendStore implements BackendStore {
   }
 
   createChild(input: {
-    parentId: string;
+    familyId: string;
     nickname: string;
     avatarEmoji: string;
     avatarBgHex: string;
@@ -215,9 +141,9 @@ export class PrismaBackendStore implements BackendStore {
     return this.prisma.childProfile.create({ data: input });
   }
 
-  async deleteChild(parentId: string, childId: string): Promise<string[]> {
+  async deleteChild(familyId: string, childId: string): Promise<string[]> {
     const child = await this.prisma.childProfile.findFirst({
-      where: { id: childId, parentId },
+      where: { id: childId, familyId },
       include: { artworks: { select: { id: true } } }
     });
     if (!child) return [];
@@ -239,9 +165,9 @@ export class PrismaBackendStore implements BackendStore {
     return this.prisma.artwork.create({ data: input });
   }
 
-  listParentArtworks(parentId: string) {
+  listFamilyArtworks(familyId: string) {
     return this.prisma.artwork.findMany({
-      where: { child: { parentId } },
+      where: { child: { familyId } },
       orderBy: { updatedAt: "desc" }
     });
   }
@@ -249,11 +175,11 @@ export class PrismaBackendStore implements BackendStore {
   async findArtworkOwner(artworkId: string) {
     const found = await this.prisma.artwork.findUnique({
       where: { id: artworkId },
-      include: { child: { select: { parentId: true } } }
+      include: { child: { select: { familyId: true } } }
     });
     if (!found) return null;
     const { child, ...artwork } = found;
-    return { artwork, parentId: child.parentId };
+    return { artwork, familyId: child.familyId };
   }
 
   async updateArtworkVisibility(artworkId: string, visibility: Visibility) {
@@ -267,7 +193,7 @@ export class PrismaBackendStore implements BackendStore {
     await this.prisma.artwork.delete({ where: { id: artworkId } });
   }
 
-  async listShowcase(params: { pageId?: string; sort: "popular" | "recent"; viewerParentId?: string }): Promise<ShowcaseItem[]> {
+  async listShowcase(params: { pageId?: string; sort: "popular" | "recent"; viewerFamilyId?: string }): Promise<ShowcaseItem[]> {
     const rows = await this.prisma.artwork.findMany({
       where: {
         visibility: "APPROVED",
@@ -276,14 +202,14 @@ export class PrismaBackendStore implements BackendStore {
       include: {
         child: {
           select: {
-            parentId: true,
+            familyId: true,
             nickname: true,
             avatarEmoji: true,
             avatarBgHex: true
           }
         },
-        reactions: params.viewerParentId
-          ? { where: { parentId: params.viewerParentId, reactionType: "LIKE" }, select: { id: true } }
+        reactions: params.viewerFamilyId
+          ? { where: { familyId: params.viewerFamilyId, reactionType: "LIKE" }, select: { id: true } }
           : false
       },
       orderBy:
@@ -295,7 +221,7 @@ export class PrismaBackendStore implements BackendStore {
 
     return rows.map(({ child, reactions, ...art }) => ({
       ...art,
-      parentId: child.parentId,
+      familyId: child.familyId,
       childNickname: child.nickname,
       childAvatarEmoji: child.avatarEmoji,
       childAvatarBgHex: child.avatarBgHex,
@@ -303,13 +229,13 @@ export class PrismaBackendStore implements BackendStore {
     }));
   }
 
-  async toggleOrAddReaction(artworkId: string, parentId: string, reactionType: ReactionType) {
+  async toggleOrAddReaction(artworkId: string, familyId: string, reactionType: ReactionType) {
     return this.prisma.$transaction(async (tx) => {
       const artwork = await tx.artwork.findUnique({ where: { id: artworkId } });
       if (!artwork || artwork.visibility !== "APPROVED") return null;
 
       const existing = await tx.artworkReaction.findUnique({
-        where: { artworkId_parentId_reactionType: { artworkId, parentId, reactionType } }
+        where: { artworkId_familyId_reactionType: { artworkId, familyId, reactionType } }
       });
 
       if (reactionType === "LIKE") {
@@ -321,7 +247,7 @@ export class PrismaBackendStore implements BackendStore {
           });
           return { liked: false, likesCount: Math.max(0, updated.likesCount), cheersCount: updated.cheersCount };
         } else {
-          await tx.artworkReaction.create({ data: { artworkId, parentId, reactionType } });
+          await tx.artworkReaction.create({ data: { artworkId, familyId, reactionType } });
           const updated = await tx.artwork.update({
             where: { id: artworkId },
             data: { likesCount: { increment: 1 } }
@@ -330,7 +256,7 @@ export class PrismaBackendStore implements BackendStore {
         }
       } else {
         if (!existing) {
-          await tx.artworkReaction.create({ data: { artworkId, parentId, reactionType } });
+          await tx.artworkReaction.create({ data: { artworkId, familyId, reactionType } });
           const updated = await tx.artwork.update({
             where: { id: artworkId },
             data: { cheersCount: { increment: 1 } }
@@ -348,7 +274,7 @@ export class PrismaBackendStore implements BackendStore {
       include: {
         child: {
           select: {
-            parentId: true,
+            familyId: true,
             nickname: true,
             avatarEmoji: true,
             avatarBgHex: true
@@ -361,7 +287,7 @@ export class PrismaBackendStore implements BackendStore {
 
     return rows.map(({ child, ...art }) => ({
       ...art,
-      parentId: child.parentId,
+      familyId: child.familyId,
       childNickname: child.nickname,
       childAvatarEmoji: child.avatarEmoji,
       childAvatarBgHex: child.avatarBgHex,
@@ -370,117 +296,60 @@ export class PrismaBackendStore implements BackendStore {
   }
 
   async getStats() {
-    const [parentsCount, childrenCount, artworksCount, pendingReviewCount, approvedCount] = await Promise.all([
-      this.prisma.parent.count(),
+    const [familiesCount, childrenCount, artworksCount, pendingReviewCount, approvedCount] = await Promise.all([
+      this.prisma.familySpace.count(),
       this.prisma.childProfile.count(),
       this.prisma.artwork.count(),
       this.prisma.artwork.count({ where: { visibility: "PENDING_REVIEW" } }),
       this.prisma.artwork.count({ where: { visibility: "APPROVED" } })
     ]);
-    return { parentsCount, childrenCount, artworksCount, pendingReviewCount, approvedCount };
+    return { familiesCount, childrenCount, artworksCount, pendingReviewCount, approvedCount };
   }
 }
 
-/**
- * Clean in-memory store mirroring Prisma behavior for fast integration testing without requiring a live Postgres instance.
- */
 export class InMemoryBackendStore implements BackendStore {
-  private parents = new Map<string, ParentRecord>();
+  private families = new Map<string, FamilyRecord>();
   private children = new Map<string, ChildRecord>();
   private artworks = new Map<string, ArtworkRecord>();
   private reactions = new Set<string>();
-  private deletionLogs: DeletionLogRecord[] = [];
 
-  async findParentByEmail(email: string) {
-    const lower = email.toLowerCase();
-    for (const p of this.parents.values()) {
-      if (p.email === lower) return p;
+  async findFamilyBySyncHash(syncCodeHash: string) {
+    for (const f of this.families.values()) {
+      if (f.syncCodeHash === syncCodeHash) return f;
     }
     return null;
   }
 
-  async findParentById(id: string) {
-    return this.parents.get(id) ?? null;
+  async findFamilyById(id: string) {
+    return this.families.get(id) ?? null;
   }
 
-  async createParent(input: { email: string; passwordHash: string; displayName: string }) {
-    const now = new Date();
-    const rec: ParentRecord = {
+  async createFamily(syncCodeHash: string) {
+    const rec: FamilyRecord = {
       id: crypto.randomUUID(),
-      email: input.email.toLowerCase(),
-      passwordHash: input.passwordHash,
-      displayName: input.displayName,
-      consentVerifiedAt: now,
-      createdAt: now
+      syncCodeHash,
+      createdAt: new Date()
     };
-    this.parents.set(rec.id, rec);
+    this.families.set(rec.id, rec);
     return rec;
   }
 
-  async deleteParentCascade(parentId: string, source: string) {
-    const parent = this.parents.get(parentId);
-    if (!parent) return null;
-
-    const childIds = [...this.children.values()].filter((c) => c.parentId === parentId).map((c) => c.id);
+  async deleteFamilyCascade(familyId: string) {
+    if (!this.families.has(familyId)) return false;
+    const childIds = [...this.children.values()].filter((c) => c.familyId === familyId).map((c) => c.id);
     for (const cid of childIds) this.children.delete(cid);
-
     const artIds = [...this.artworks.values()].filter((a) => childIds.includes(a.childId)).map((a) => a.id);
     for (const aid of artIds) this.artworks.delete(aid);
-
     for (const key of [...this.reactions]) {
-      const [aid, pid] = key.split(":");
-      if (pid === parentId || artIds.includes(aid)) this.reactions.delete(key);
+      const [aid, fid] = key.split(":");
+      if (fid === familyId || artIds.includes(aid)) this.reactions.delete(key);
     }
-
-    this.parents.delete(parentId);
-    return this.logDeletionRequest(parent.email, "COMPLETED", source);
+    this.families.delete(familyId);
+    return true;
   }
 
-  async logDeletionRequest(email: string, status: string, source: string) {
-    const now = new Date();
-    const log: DeletionLogRecord = {
-      id: crypto.randomUUID(),
-      parentEmail: email.toLowerCase(),
-      status,
-      source,
-      requestedAt: now,
-      completedAt: status === "COMPLETED" ? now : null
-    };
-    this.deletionLogs.push(log);
-    return log;
-  }
-
-  async listDeletionRequests() {
-    return [...this.deletionLogs].sort(
-      (a, b) => b.requestedAt.getTime() - a.requestedAt.getTime()
-    );
-  }
-
-  async completeDeletionRequest(id: string) {
-    const idx = this.deletionLogs.findIndex((d) => d.id === id);
-    if (idx === -1) return null;
-    const target = this.deletionLogs[idx];
-    const parent = await this.findParentByEmail(target.parentEmail);
-    let deletedParentId: string | null = null;
-    if (parent) {
-      deletedParentId = parent.id;
-      const childIds = [...this.children.values()].filter((c) => c.parentId === parent.id).map((c) => c.id);
-      for (const cid of childIds) this.children.delete(cid);
-      const artIds = [...this.artworks.values()].filter((a) => childIds.includes(a.childId)).map((a) => a.id);
-      for (const aid of artIds) this.artworks.delete(aid);
-      this.parents.delete(parent.id);
-    }
-    const updated: DeletionLogRecord = {
-      ...target,
-      status: "COMPLETED",
-      completedAt: new Date()
-    };
-    this.deletionLogs[idx] = updated;
-    return { log: updated, deletedParentId };
-  }
-
-  async listChildren(parentId: string) {
-    return [...this.children.values()].filter((c) => c.parentId === parentId);
+  async listChildren(familyId: string) {
+    return [...this.children.values()].filter((c) => c.familyId === familyId);
   }
 
   async findChildById(childId: string) {
@@ -488,7 +357,7 @@ export class InMemoryBackendStore implements BackendStore {
   }
 
   async createChild(input: {
-    parentId: string;
+    familyId: string;
     nickname: string;
     avatarEmoji: string;
     avatarBgHex: string;
@@ -504,9 +373,9 @@ export class InMemoryBackendStore implements BackendStore {
     return rec;
   }
 
-  async deleteChild(parentId: string, childId: string) {
+  async deleteChild(familyId: string, childId: string) {
     const child = this.children.get(childId);
-    if (!child || child.parentId !== parentId) return [];
+    if (!child || child.familyId !== familyId) return [];
     const artIds = [...this.artworks.values()].filter((a) => a.childId === childId).map((a) => a.id);
     artIds.forEach((id) => this.artworks.delete(id));
     this.children.delete(childId);
@@ -536,8 +405,8 @@ export class InMemoryBackendStore implements BackendStore {
     return rec;
   }
 
-  async listParentArtworks(parentId: string) {
-    const childIds = new Set([...this.children.values()].filter((c) => c.parentId === parentId).map((c) => c.id));
+  async listFamilyArtworks(familyId: string) {
+    const childIds = new Set([...this.children.values()].filter((c) => c.familyId === familyId).map((c) => c.id));
     return [...this.artworks.values()]
       .filter((a) => childIds.has(a.childId))
       .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
@@ -548,7 +417,7 @@ export class InMemoryBackendStore implements BackendStore {
     if (!artwork) return null;
     const child = this.children.get(artwork.childId);
     if (!child) return null;
-    return { artwork, parentId: child.parentId };
+    return { artwork, familyId: child.familyId };
   }
 
   async updateArtworkVisibility(artworkId: string, visibility: Visibility) {
@@ -563,23 +432,23 @@ export class InMemoryBackendStore implements BackendStore {
     this.artworks.delete(artworkId);
   }
 
-  private toShowcaseItem(art: ArtworkRecord, viewerParentId?: string): ShowcaseItem | null {
+  private toShowcaseItem(art: ArtworkRecord, viewerFamilyId?: string): ShowcaseItem | null {
     const child = this.children.get(art.childId);
     if (!child) return null;
     return {
       ...art,
-      parentId: child.parentId,
+      familyId: child.familyId,
       childNickname: child.nickname,
       childAvatarEmoji: child.avatarEmoji,
       childAvatarBgHex: child.avatarBgHex,
-      viewerLiked: viewerParentId ? this.reactions.has(`${art.id}:${viewerParentId}:LIKE`) : false
+      viewerLiked: viewerFamilyId ? this.reactions.has(`${art.id}:${viewerFamilyId}:LIKE`) : false
     };
   }
 
-  async listShowcase(params: { pageId?: string; sort: "popular" | "recent"; viewerParentId?: string }) {
+  async listShowcase(params: { pageId?: string; sort: "popular" | "recent"; viewerFamilyId?: string }) {
     const list = [...this.artworks.values()]
       .filter((a) => a.visibility === "APPROVED" && (!params.pageId || a.pageId === params.pageId))
-      .map((a) => this.toShowcaseItem(a, params.viewerParentId))
+      .map((a) => this.toShowcaseItem(a, params.viewerFamilyId))
       .filter((x): x is ShowcaseItem => x !== null);
 
     return list.sort((a, b) => {
@@ -590,10 +459,10 @@ export class InMemoryBackendStore implements BackendStore {
     });
   }
 
-  async toggleOrAddReaction(artworkId: string, parentId: string, reactionType: ReactionType) {
+  async toggleOrAddReaction(artworkId: string, familyId: string, reactionType: ReactionType) {
     const art = this.artworks.get(artworkId);
     if (!art || art.visibility !== "APPROVED") return null;
-    const key = `${artworkId}:${parentId}:${reactionType}`;
+    const key = `${artworkId}:${familyId}:${reactionType}`;
     const exists = this.reactions.has(key);
 
     if (reactionType === "LIKE") {
@@ -626,7 +495,7 @@ export class InMemoryBackendStore implements BackendStore {
   async getStats() {
     const arts = [...this.artworks.values()];
     return {
-      parentsCount: this.parents.size,
+      familiesCount: this.families.size,
       childrenCount: this.children.size,
       artworksCount: arts.length,
       pendingReviewCount: arts.filter((a) => a.visibility === "PENDING_REVIEW").length,
