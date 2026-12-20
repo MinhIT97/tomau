@@ -121,10 +121,10 @@ Designed around early childhood fine-motor development, KidColor Studio turns sc
    - Primary Category: **Education** (hoặc **Art & Design**)
    - Store tags: `Coloring`, `Drawing`, `Kids`, `Early Learning`
 2. **Privacy Policy & Delete Account URL (Chính sách quyền riêng tư & Xóa tài khoản):**
-   - Tải thư mục `c:\laragon\www\tomau\website\` lên hosting có HTTPS miễn phí (ví dụ **Cloudflare Pages**, **GitHub Pages**, hoặc **Vercel** — lưu ý cập nhật `[Tên nhà phát triển]`, `[Email]` trong `privacy-policy.html`, `delete-account.html` & `support.html`).
-   - **Privacy Policy URL:** Dán `https://<domain-cua-ban>/privacy-policy.html` vào mục **App content → Privacy policy** trên Play Console.
-   - **Delete Account URL (nếu Play Console hỏi):** Dán `https://<domain-cua-ban>/delete-account.html` (trang này giải thích rõ app không có tài khoản server và hướng dẫn xóa toàn bộ dữ liệu cục bộ trên máy).
-   - *(Lưu ý nếu muốn link "Xem Chính sách bảo mật" bên trong app trỏ đúng domain thật của bạn: cập nhật `PRIVACY_POLICY_URL` trong `SettingsStore.kt` rồi build lại `.aab` trước khi submit!).*
+   - **Trang chủ giới thiệu app:** `https://tomau.minhnv.work/`
+   - **Privacy Policy URL (bắt buộc):** `https://tomau.minhnv.work/privacy-policy.html` *(đã nhúng khớp với `PRIVACY_POLICY_URL` bên trong app Android)*
+   - **Delete Account URL (nếu Play Console hỏi):** `https://tomau.minhnv.work/delete-account.html`
+   - **Support / Contact URL & Email:** `https://tomau.minhnv.work/support.html` · `minh06081997@gmail.com` · Nhà phát triển: **Nguyễn Văn Minh**
 3. **App Access (Quyền truy cập app):**
    - Chọn: **All functionality in my app is available without any access restrictions** (vì không có màn hình đăng nhập).
 4. **Ads (Quảng cáo):**

@@ -53,48 +53,20 @@
 
       <h2>3. Yêu cầu xóa tài khoản Cloud trực tuyến (nếu phụ huynh đã đăng ký đồng bộ)</h2>
       <p>Nếu bạn đã tạo tài khoản Phụ huynh để đồng bộ tranh qua đám mây ở phiên bản hỗ trợ Cloud, nhập email (và mật khẩu để xóa tức thì toàn bộ tài khoản, hồ sơ bé và ảnh PNG trên máy chủ):</p>
-      <form id="deleteForm" style="background:#fff8ec; padding:18px; border-radius:16px; margin:14px 0; display:grid; gap:10px; max-width:460px;">
-        <input id="delEmail" type="email" required placeholder="Email tài khoản phụ huynh..." style="padding:12px 14px; border-radius:12px; border:2px solid #e2e8f0; font-size:0.95rem;" />
-        <input id="delPass" type="password" placeholder="Mật khẩu (bỏ trống nếu quên để gửi yêu cầu hỗ trợ)" style="padding:12px 14px; border-radius:12px; border:2px solid #e2e8f0; font-size:0.95rem;" />
-        <button type="submit" class="btn btn-primary" style="width:100%;">Gửi yêu cầu xóa tài khoản &amp; dữ liệu</button>
-        <div id="delResult" style="font-size:0.9rem; font-weight:700;"></div>
+      <form id="deleteForm" class="del-form">
+        <input id="delEmail" class="del-input" type="email" required placeholder="Email tài khoản phụ huynh..." />
+        <input id="delPass" class="del-input" type="password" placeholder="Mật khẩu (bỏ trống nếu quên để gửi yêu cầu hỗ trợ)" />
+        <button type="submit" class="btn btn-primary del-btn">Gửi yêu cầu xóa tài khoản &amp; dữ liệu</button>
+        <div id="delResult" class="del-result"></div>
       </form>
 
       <p>Ngoài ra, phụ huynh có thể liên hệ trực tiếp để được hỗ trợ theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15, COPPA hoặc GDPR-K:</p>
       <p>
-        Email hỗ trợ: <span class="placeholder-tag">[support@tomaukids.vn]</span><br />
+        Đơn vị phát triển: <strong>Nguyễn Văn Minh</strong><br />
+        Email hỗ trợ: <a href="mailto:minh06081997@gmail.com">minh06081997@gmail.com</a><br />
+        Website: <a href="https://tomau.minhnv.work/">https://tomau.minhnv.work/</a><br />
         Thời gian phản hồi: Trong vòng 48 giờ làm việc.
       </p>
-
-      <script>
-        document.getElementById("deleteForm").addEventListener("submit", async function (e) {
-          e.preventDefault();
-          const out = document.getElementById("delResult");
-          const email = document.getElementById("delEmail").value.trim();
-          const password = document.getElementById("delPass").value;
-          out.style.color = "#2c3e50";
-          out.textContent = "Đang xử lý...";
-          try {
-            const payload = password ? { email, password } : { email };
-            const res = await fetch("/api/v1/public/delete-account", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify(payload)
-            });
-            const data = await res.json();
-            if (!res.ok) {
-              out.style.color = "#ff5a5f";
-              out.textContent = data.error || "Không thể gửi yêu cầu.";
-              return;
-            }
-            out.style.color = "#0e8074";
-            out.textContent = data.message;
-          } catch {
-            out.style.color = "#5d6d7e";
-            out.textContent = "Máy chủ Cloud chưa bật hoặc đang chạy tĩnh offline. Phiên bản 1.0 offline không lưu dữ liệu trên máy chủ — vui lòng xóa trong app theo mục 2 hoặc gửi email hỗ trợ.";
-          }
-        });
-      </script>
 
       <hr class="lang-divider" id="english" />
 
@@ -110,19 +82,20 @@
         <li><strong>In-App:</strong> Open <strong>Parent Corner</strong> (lock icon at top-right) → complete the math Parental Gate → tap <strong>“Delete All Artworks &amp; Colors”</strong>.</li>
         <li><strong>Via Android Settings:</strong> Go to <strong>Settings → Apps → Bé Tập Tô → Storage → Clear storage</strong>, or uninstall the app.</li>
       </ul>
-      <p>For privacy inquiries, contact <span class="placeholder-tag">[support@tomaukids.vn]</span>.</p>
+      <p>Developer: <strong>Nguyễn Văn Minh</strong> · For privacy inquiries, contact <a href="mailto:minh06081997@gmail.com">minh06081997@gmail.com</a>.</p>
     </article>
   </main>
 
   <footer>
     <div class="container footer-row">
       <div>© 2026 Bé Tập Tô · KidColor Studio</div>
-      <div style="display:flex; gap:18px;">
+      <div class="footer-links">
         <a href="index.html">Trang chủ</a>
         <a href="privacy-policy.html">Chính sách bảo mật</a>
         <a href="support.html">Hỗ trợ</a>
       </div>
     </div>
   </footer>
+  <script src="delete-account.js" defer></script>
 </body>
 </html>

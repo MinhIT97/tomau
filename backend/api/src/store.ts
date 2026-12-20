@@ -65,6 +65,8 @@ export interface BackendStore {
   createParent(input: { email: string; passwordHash: string; displayName: string }): Promise<ParentRecord>;
   deleteParentCascade(parentId: string, source: string): Promise<DeletionLogRecord | null>;
   logDeletionRequest(email: string, status: string, source: string): Promise<DeletionLogRecord>;
+  listDeletionRequests(): Promise<DeletionLogRecord[]>;
+  completeDeletionRequest(id: string): Promise<{ log: DeletionLogRecord; deletedParentId: string | null } | null>;
 
   listChildren(parentId: string): Promise<ChildRecord[]>;
   findChildById(childId: string): Promise<ChildRecord | null>;
@@ -159,6 +161,36 @@ export class PrismaBackendStore implements BackendStore {
         completedAt: status === "COMPLETED" ? new Date() : null
       }
     });
+  }
+
+  listDeletionRequests() {
+    return this.prisma.deletionRequest.findMany({
+      orderBy: { requestedAt: "desc" },
+      take: 100
+    });
+  }
+
+  async completeDeletionRequest(id: string) {
+    const req = await this.prisma.deletionRequest.findUnique({ where: { id } });
+    if (!req) return null;
+    const parent = await this.prisma.parent.findUnique({ where: { email: req.parentEmail } });
+    const now = new Date();
+    if (parent) {
+      await this.prisma.$transaction([
+        this.prisma.parent.delete({ where: { id: parent.id } }),
+        this.prisma.deletionRequest.update({
+          where: { id },
+          data: { status: "COMPLETED", completedAt: now }
+        })
+      ]);
+      const updated = await this.prisma.deletionRequest.findUnique({ where: { id } });
+      return updated ? { log: updated, deletedParentId: parent.id } : null;
+    }
+    const updated = await this.prisma.deletionRequest.update({
+      where: { id },
+      data: { status: "COMPLETED", completedAt: now }
+    });
+    return { log: updated, deletedParentId: null };
   }
 
   listChildren(parentId: string) {
@@ -416,6 +448,35 @@ export class InMemoryBackendStore implements BackendStore {
     };
     this.deletionLogs.push(log);
     return log;
+  }
+
+  async listDeletionRequests() {
+    return [...this.deletionLogs].sort(
+      (a, b) => b.requestedAt.getTime() - a.requestedAt.getTime()
+    );
+  }
+
+  async completeDeletionRequest(id: string) {
+    const idx = this.deletionLogs.findIndex((d) => d.id === id);
+    if (idx === -1) return null;
+    const target = this.deletionLogs[idx];
+    const parent = await this.findParentByEmail(target.parentEmail);
+    let deletedParentId: string | null = null;
+    if (parent) {
+      deletedParentId = parent.id;
+      const childIds = [...this.children.values()].filter((c) => c.parentId === parent.id).map((c) => c.id);
+      for (const cid of childIds) this.children.delete(cid);
+      const artIds = [...this.artworks.values()].filter((a) => childIds.includes(a.childId)).map((a) => a.id);
+      for (const aid of artIds) this.artworks.delete(aid);
+      this.parents.delete(parent.id);
+    }
+    const updated: DeletionLogRecord = {
+      ...target,
+      status: "COMPLETED",
+      completedAt: new Date()
+    };
+    this.deletionLogs[idx] = updated;
+    return { log: updated, deletedParentId };
   }
 
   async listChildren(parentId: string) {

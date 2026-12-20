@@ -268,6 +268,6 @@ class SettingsStore(private val context: Context) {
             return Color(red = r, green = g, blue = b, alpha = a)
         }
 
-        const val PRIVACY_POLICY_URL = "https://tomaukids.vn/privacy-policy.html"
+        const val PRIVACY_POLICY_URL = "https://tomau.minhnv.work/privacy-policy.html"
     }
 }

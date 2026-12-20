@@ -44,10 +44,9 @@ $env:ANDROID_HOME = "C:\Users\minh0\AppData\Local\Android\Sdk"
 
 ## Chuẩn bị đẩy lên Google Play (CH Play)
 
-1. **Cập nhật thông tin thật trong `website\`** trước khi đưa lên hosting tĩnh HTTPS (GitHub Pages / Cloudflare Pages / hosting riêng):
-   - Thay `[Tên nhà phát triển / Studio của bạn]`, `[support@tomaukids.vn]`, `[https://tomaukids.vn]` trong `privacy-policy.html` và `support.html`.
-   - Cập nhật `PRIVACY_POLICY_URL` trong `android-app\app\src\main\java\vn\tomau\kids\data\SettingsStore.kt` khớp với URL HTTPS công khai.
-   - Đổi `applicationId` trong `android-app\app\build.gradle.kts` (nếu cần) và link Google Play trong `website\index.html`.
+1. **Thông tin liên hệ trong `website\`** đã cập nhật sẵn: **Nguyễn Văn Minh**, email `minh06081997@gmail.com`, domain `https://tomau.minhnv.work/` trước khi triển khai Docker hoặc hosting HTTPS:
+   - `PRIVACY_POLICY_URL` trong `android-app\app\src\main\java\vn\tomau\kids\data\SettingsStore.kt` đã trỏ sẵn tới `https://tomau.minhnv.work/privacy-policy.html`.
+   - Link Google Play trong `website\index.html` trỏ sẵn tới `vn.tomau.kids`.
 2. **Xem thử web tĩnh qua Laragon:** Mở `http://localhost/tomau/website/`.
 3. **Khai báo Google Play Console:**
    - Target SDK đã đặt sẵn **`targetSdk = 36`** (chuẩn CH Play 2026).

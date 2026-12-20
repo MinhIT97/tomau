@@ -131,14 +131,42 @@ test("Full family flow: consent registration, child profile, PNG upload, moderat
     showcase = await app.inject({ method: "GET", url: "/api/v1/showcase" });
     assert.equal(showcase.json().items.length, 0);
 
-    // 8. Admin rejects unauthorized, approves with valid key
-    const badAdmin = await app.inject({ method: "GET", url: "/api/v1/admin/stats" });
-    assert.equal(badAdmin.statusCode, 403);
+    // 8. Admin auth via HttpOnly cookie + security headers + rate limiting
+    const unauthAdmin = await app.inject({ method: "GET", url: "/api/v1/admin/stats" });
+    assert.equal(unauthAdmin.statusCode, 401);
+    assert.equal(unauthAdmin.headers["x-content-type-options"], "nosniff");
+    assert.equal(unauthAdmin.headers["x-frame-options"], "DENY");
+    assert.equal(unauthAdmin.headers["cache-control"], "no-store");
+
+    const badLogin = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/login",
+      payload: { adminKey: "wrong_key" }
+    });
+    assert.equal(badLogin.statusCode, 401);
+
+    const adminLogin = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/login",
+      payload: { adminKey: "test_admin_key_123" }
+    });
+    assert.equal(adminLogin.statusCode, 200);
+    const setCookie = String(adminLogin.headers["set-cookie"] || "");
+    assert.ok(setCookie.includes("HttpOnly"));
+    assert.ok(setCookie.includes("SameSite=Strict"));
+    const cookiePair = setCookie.split(";")[0];
+
+    const adminMe = await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/me",
+      headers: { cookie: cookiePair }
+    });
+    assert.equal(adminMe.statusCode, 200);
 
     const approve = await app.inject({
       method: "POST",
       url: `/api/v1/admin/artworks/${artwork.id}/decision`,
-      headers: { "x-admin-key": "test_admin_key_123" },
+      headers: { cookie: cookiePair },
       payload: { decision: "APPROVED" }
     });
     assert.equal(approve.statusCode, 200);
@@ -168,14 +196,30 @@ test("Full family flow: consent registration, child profile, PNG upload, moderat
     });
     assert.equal(cheer.json().cheersCount, 1);
 
-    // 10. Public Web Form Delete Account deletes DB records + physical PNG folder
-    const delWeb = await app.inject({
+    // 10. Support deletion request (without password) -> Admin completes deletion & wipes files
+    const reqDel = await app.inject({
       method: "POST",
       url: "/api/v1/public/delete-account",
-      payload: { email: "mom@example.com", password: "password123" }
+      payload: { email: "mom@example.com" }
     });
-    assert.equal(delWeb.statusCode, 200);
-    assert.equal(delWeb.json().status, "COMPLETED");
+    assert.equal(reqDel.statusCode, 200);
+    assert.equal(reqDel.json().status, "PENDING_SUPPORT");
+
+    const delList = await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/deletions",
+      headers: { cookie: cookiePair }
+    });
+    assert.equal(delList.statusCode, 200);
+    const reqId = delList.json().requests[0].id;
+
+    const completeDel = await app.inject({
+      method: "POST",
+      url: `/api/v1/admin/deletions/${reqId}/complete`,
+      headers: { cookie: cookiePair }
+    });
+    assert.equal(completeDel.statusCode, 200);
+    assert.equal(completeDel.json().log.status, "COMPLETED");
 
     // Verify file folder was wiped from disk
     await assert.rejects(fs.access(compositeDiskPath));
@@ -187,6 +231,21 @@ test("Full family flow: consent registration, child profile, PNG upload, moderat
       payload: { email: "mom@example.com", password: "password123" }
     });
     assert.equal(loginAfter.statusCode, 401);
+
+    // 11. Brute-force protection triggers 429 after repeated admin login attempts
+    let hit429 = false;
+    for (let i = 0; i < 10; i++) {
+      const attempt = await app.inject({
+        method: "POST",
+        url: "/api/v1/admin/login",
+        payload: { adminKey: "wrong" }
+      });
+      if (attempt.statusCode === 429) {
+        hit429 = true;
+        break;
+      }
+    }
+    assert.equal(hit429, true);
   } finally {
     await app.close();
     await fs.rm(tempDir, { recursive: true, force: true });

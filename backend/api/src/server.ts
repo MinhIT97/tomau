@@ -6,6 +6,14 @@ import { PrismaBackendStore } from "./store";
 
 async function main() {
   const config = loadConfig();
+
+  if (config.jwtSecret.includes("change_me") || config.jwtSecret.includes("dev_insecure")) {
+    console.warn("[SECURITY WARNING] Default JWT_SECRET detected! Set a strong 32+ char secret in .env.");
+  }
+  if (config.adminKey.includes("change_me") || config.adminKey.includes("dev_insecure")) {
+    console.warn("[SECURITY WARNING] Default ADMIN_KEY detected! Set a strong admin secret in .env.");
+  }
+
   const prisma = new PrismaClient();
   await prisma.$connect();
 
