@@ -1,0 +1,109 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AgeMode {
+  TODDLER_2_4
+  EXPLORER_5_8
+}
+
+enum AppLanguage {
+  VI
+  EN
+  BILINGUAL
+}
+
+enum Visibility {
+  PRIVATE
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum ReactionType {
+  LIKE
+  AWESOME
+  CREATIVE
+  LOVE
+}
+
+model Parent {
+  id                String            @id @default(uuid()) @db.Uuid
+  email             String            @unique
+  passwordHash      String            @map("password_hash")
+  displayName       String            @map("display_name")
+  consentVerifiedAt DateTime          @map("consent_verified_at")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  children          ChildProfile[]
+  reactions         ArtworkReaction[]
+
+  @@map("parents")
+}
+
+model ChildProfile {
+  id            String      @id @default(uuid()) @db.Uuid
+  parentId      String      @map("parent_id") @db.Uuid
+  nickname      String
+  avatarEmoji   String      @default("🎨") @map("avatar_emoji")
+  avatarBgHex   String      @default("#FFE8CC") @map("avatar_bg_hex")
+  ageMode       AgeMode     @default(TODDLER_2_4) @map("age_mode")
+  preferredLang AppLanguage @default(BILINGUAL) @map("preferred_lang")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  parent        Parent      @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  artworks      Artwork[]
+
+  @@index([parentId])
+  @@map("child_profiles")
+}
+
+model Artwork {
+  id            String            @id @default(uuid()) @db.Uuid
+  childId       String            @map("child_id") @db.Uuid
+  pageId        String            @map("page_id")
+  titleVi       String            @map("title_vi")
+  titleEn       String            @map("title_en")
+  compositePath String            @map("composite_path")
+  fillPath      String?           @map("fill_path")
+  overlayPath   String?           @map("overlay_path")
+  visibility    Visibility        @default(PRIVATE)
+  likesCount    Int               @default(0) @map("likes_count")
+  cheersCount   Int               @default(0) @map("cheers_count")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+  child         ChildProfile      @relation(fields: [childId], references: [id], onDelete: Cascade)
+  reactions     ArtworkReaction[]
+
+  @@index([childId])
+  @@index([visibility, pageId, likesCount])
+  @@index([visibility, createdAt])
+  @@map("artworks")
+}
+
+model ArtworkReaction {
+  id           String       @id @default(uuid()) @db.Uuid
+  artworkId    String       @map("artwork_id") @db.Uuid
+  parentId     String       @map("parent_id") @db.Uuid
+  reactionType ReactionType @map("reaction_type")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  artwork      Artwork      @relation(fields: [artworkId], references: [id], onDelete: Cascade)
+  parent       Parent       @relation(fields: [parentId], references: [id], onDelete: Cascade)
+
+  @@unique([artworkId, parentId, reactionType])
+  @@map("artwork_reactions")
+}
+
+model DeletionRequest {
+  id          String    @id @default(uuid()) @db.Uuid
+  parentEmail String    @map("parent_email")
+  status      String    @default("COMPLETED")
+  source      String    @default("WEB_FORM")
+  requestedAt DateTime  @default(now()) @map("requested_at")
+  completedAt DateTime? @map("completed_at")
+
+  @@map("deletion_requests")
+}

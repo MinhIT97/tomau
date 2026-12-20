@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Kiểm Duyệt Tranh — Bé Tập Tô</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", Roboto, system-ui, sans-serif;
+      background: #fff8ec;
+      color: #2c3e50;
+      padding: 24px 16px 48px;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; }
+    .topbar {
+      background: #fff;
+      border-radius: 22px;
+      padding: 18px 22px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+      box-shadow: 0 8px 24px rgba(44, 62, 80, 0.08);
+      margin-bottom: 20px;
+    }
+    h1 { font-size: 1.35rem; font-weight: 800; }
+    .key-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    input, select {
+      padding: 10px 14px;
+      border: 2px solid #e2e8f0;
+      border-radius: 12px;
+      font-size: 0.95rem;
+    }
+    button {
+      padding: 10px 16px;
+      border: none;
+      border-radius: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-primary { background: #2d6bff; color: #fff; }
+    .btn-approve { background: #28b463; color: #fff; flex: 1; }
+    .btn-reject { background: #ff5a5f; color: #fff; flex: 1; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .stat-card {
+      background: #fff;
+      border-radius: 18px;
+      padding: 16px;
+      box-shadow: 0 4px 14px rgba(44, 62, 80, 0.06);
+    }
+    .stat-val { font-size: 1.7rem; font-weight: 900; color: #2d6bff; }
+    .stat-lbl { font-size: 0.85rem; color: #5d6d7e; font-weight: 600; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: #fff;
+      border-radius: 20px;
+      padding: 14px;
+      box-shadow: 0 6px 18px rgba(44, 62, 80, 0.07);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card img {
+      width: 100%;
+      aspect-ratio: 1;
+      object-fit: contain;
+      background: #f8fafc;
+      border-radius: 14px;
+      border: 1px solid #edf2f7;
+    }
+    .meta { font-size: 0.88rem; color: #5d6d7e; }
+    .actions { display: flex; gap: 8px; }
+    .status-msg { margin: 12px 0; font-weight: 700; color: #ff5a5f; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <h1>Kiểm duyệt Tranh Cộng đồng — Bé Tập Tô</h1>
+        <div style="font-size:0.86rem;color:#5d6d7e;">Chỉ tranh được duyệt (APPROVED) mới hiển thị công khai trên app</div>
+      </div>
+      <div class="key-row">
+        <input id="adminKey" type="password" placeholder="Nhập ADMIN_KEY..." />
+        <select id="visFilter">
+          <option value="PENDING_REVIEW">Chờ duyệt</option>
+          <option value="APPROVED">Đã duyệt</option>
+          <option value="REJECTED">Từ chối</option>
+          <option value="PRIVATE">Riêng tư</option>
+        </select>
+        <button class="btn-primary" id="loadBtn">Tải danh sách</button>
+      </div>
+    </div>
+
+    <div class="status-msg" id="statusMsg"></div>
+    <div class="stats" id="stats"></div>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <script>
+    const keyInput = document.getElementById("adminKey");
+    const visSelect = document.getElementById("visFilter");
+    const loadBtn = document.getElementById("loadBtn");
+    const statsEl = document.getElementById("stats");
+    const gridEl = document.getElementById("grid");
+    const statusMsg = document.getElementById("statusMsg");
+
+    keyInput.value = sessionStorage.getItem("betapto_admin_key") || "";
+
+    async function api(path, opts = {}) {
+      const key = keyInput.value.trim();
+      sessionStorage.setItem("betapto_admin_key", key);
+      const res = await fetch(path, {
+        ...opts,
+        headers: {
+          "x-admin-key": key,
+          ...(opts.body ? { "content-type": "application/json" } : {}),
+          ...(opts.headers || {})
+        }
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Lỗi HTTP " + res.status);
+      }
+      return res.json();
+    }
+
+    function renderStats(s) {
+      statsEl.replaceChildren();
+      const items = [
+        ["Phụ huynh", s.parentsCount],
+        ["Hồ sơ bé", s.childrenCount],
+        ["Tổng số tranh", s.artworksCount],
+        ["Đang chờ duyệt", s.pendingReviewCount],
+        ["Đã duyệt công khai", s.approvedCount]
+      ];
+      for (const [label, val] of items) {
+        const card = document.createElement("div");
+        card.className = "stat-card";
+        const v = document.createElement("div");
+        v.className = "stat-val";
+        v.textContent = String(val);
+        const l = document.createElement("div");
+        l.className = "stat-lbl";
+        l.textContent = label;
+        card.append(v, l);
+        statsEl.appendChild(card);
+      }
+    }
+
+    function renderArtworks(items) {
+      gridEl.replaceChildren();
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.textContent = "Không có tranh nào trong mục này.";
+        empty.style.color = "#5d6d7e";
+        gridEl.appendChild(empty);
+        return;
+      }
+      for (const item of items) {
+        const card = document.createElement("div");
+        card.className = "card";
+
+        const img = document.createElement("img");
+        img.src = item.compositeUrl;
+        img.alt = item.titleVi;
+
+        const title = document.createElement("strong");
+        title.textContent = `${item.titleVi} · ${item.childAvatarEmoji} ${item.childNickname}`;
+
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = `Trạng thái: ${item.visibility} · ♥ ${item.likesCount}`;
+
+        const actions = document.createElement("div");
+        actions.className = "actions";
+
+        const approveBtn = document.createElement("button");
+        approveBtn.className = "btn-approve";
+        approveBtn.textContent = "Duyệt";
+        approveBtn.onclick = () => decide(item.id, "APPROVED");
+
+        const rejectBtn = document.createElement("button");
+        rejectBtn.className = "btn-reject";
+        rejectBtn.textContent = "Từ chối";
+        rejectBtn.onclick = () => decide(item.id, "REJECTED");
+
+        actions.append(approveBtn, rejectBtn);
+        card.append(img, title, meta, actions);
+        gridEl.appendChild(card);
+      }
+    }
+
+    async function loadAll() {
+      statusMsg.textContent = "";
+      try {
+        const [stats, list] = await Promise.all([
+          api("/api/v1/admin/stats"),
+          api(`/api/v1/admin/artworks?visibility=${encodeURIComponent(visSelect.value)}`)
+        ]);
+        renderStats(stats);
+        renderArtworks(list.items || []);
+      } catch (err) {
+        statusMsg.textContent = err.message;
+      }
+    }
+
+    async function decide(id, decision) {
+      try {
+        await api(`/api/v1/admin/artworks/${encodeURIComponent(id)}/decision`, {
+          method: "POST",
+          body: JSON.stringify({ decision })
+        });
+        await loadAll();
+      } catch (err) {
+        statusMsg.textContent = err.message;
+      }
+    }
+
+    loadBtn.onclick = loadAll;
+    visSelect.onchange = loadAll;
+  </script>
+</body>
+</html>
