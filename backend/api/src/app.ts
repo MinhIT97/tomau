@@ -28,6 +28,8 @@ declare module "fastify" {
   }
 }
 
+const uuidSchema = z.string().uuid();
+
 const syncCodeSchema = z.object({
   syncCode: z.string().trim().regex(/^TOMAU-[A-Z0-9]{4}-[A-Z0-9]{4}$/i, "Mã đồng bộ có dạng TOMAU-XXXX-XXXX")
 });
@@ -62,9 +64,15 @@ export function buildApp(deps: {
 
   const adminLoginLimiter = new SlidingWindowLimiter(8, 15 * 60 * 1000);
   const publicLimiter = new SlidingWindowLimiter(25, 15 * 60 * 1000);
+  const writeLimiter = new SlidingWindowLimiter(60, 15 * 60 * 1000);
+
+  const allowedOrigins =
+    config.corsOrigin === "*"
+      ? null
+      : config.corsOrigin.split(",").map((s) => s.trim()).filter(Boolean);
 
   app.register(cors, {
-    origin: config.corsOrigin === "*" ? true : config.corsOrigin.split(",").map((s) => s.trim()),
+    origin: allowedOrigins === null ? (config.isProduction ? false : true) : allowedOrigins,
     credentials: true
   });
 
@@ -112,6 +120,57 @@ export function buildApp(deps: {
     fillUrl: mediaUrl(item.fillPath),
     overlayUrl: mediaUrl(item.overlayPath)
   });
+
+  const serializeAdminShowcase = (item: ShowcaseItem) => ({
+    ...item,
+    compositeUrl: `/api/v1/admin/artworks/${item.id}/image`,
+    fillUrl: null,
+    overlayUrl: null
+  });
+
+  function isValidUuid(id: string): boolean {
+    return uuidSchema.safeParse(id).success;
+  }
+
+  function enforceAdminOrigin(request: FastifyRequest, reply: FastifyReply): boolean {
+    const originHeader = request.headers.origin;
+    const origin = Array.isArray(originHeader) ? originHeader[0] : originHeader;
+    if (!origin) return true;
+    if (allowedOrigins && allowedOrigins.includes(origin)) return true;
+    const hostHeader = request.headers.host;
+    const host = Array.isArray(hostHeader) ? hostHeader[0] : hostHeader;
+    if (host && (origin === `https://${host}` || origin === `http://${host}`)) {
+      return true;
+    }
+    reply.code(403).send({ error: "Cross-origin admin mutation blocked" });
+    return false;
+  }
+
+  async function sendMediaFile(
+    reply: FastifyReply,
+    familyId: string,
+    artworkId: string,
+    slot: "composite" | "fill" | "overlay",
+    isPublicApproved: boolean
+  ) {
+    reply.header(
+      "Cache-Control",
+      isPublicApproved ? "public, max-age=604800" : "private, no-store"
+    );
+    if (config.xAccelMediaPrefix) {
+      reply.header("Content-Type", "image/png");
+      reply.header(
+        "X-Accel-Redirect",
+        `${config.xAccelMediaPrefix}/${familyId}/${artworkId}/${slot}.png`
+      );
+      return reply.code(200).send();
+    }
+    const buf = await storage.readPng(familyId, artworkId, slot);
+    if (!buf) {
+      return reply.code(404).send({ error: "Media file not found" });
+    }
+    return reply.type("image/png").send(buf);
+  }
 
   function isSecureRequest(request: FastifyRequest): boolean {
     if (config.cookieSecureMode === "true") return true;
@@ -246,6 +305,7 @@ export function buildApp(deps: {
   });
 
   app.post("/api/v1/children", { preHandler: requireFamily }, async (request, reply) => {
+    if (!applyRateLimit(writeLimiter, request, reply)) return;
     const parsed = childSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: "Validation failed", details: parsed.error.flatten() });
@@ -263,6 +323,9 @@ export function buildApp(deps: {
 
   app.delete("/api/v1/children/:id", { preHandler: requireFamily }, async (request, reply) => {
     const { id } = request.params as { id: string };
+    if (!isValidUuid(id)) {
+      return reply.code(400).send({ error: "Invalid child ID format" });
+    }
     const child = await store.findChildById(id);
     if (!child || child.familyId !== request.authFamilyId) {
       return reply.code(404).send({ error: "Child profile not found" });
@@ -281,6 +344,7 @@ export function buildApp(deps: {
   });
 
   app.post("/api/v1/artworks", { preHandler: requireFamily }, async (request, reply) => {
+    if (!applyRateLimit(writeLimiter, request, reply)) return;
     const fields: Record<string, string> = {};
     const files: Record<string, Buffer> = {};
 
@@ -289,6 +353,8 @@ export function buildApp(deps: {
       if (part.type === "file") {
         if (part.fieldname === "composite" || part.fieldname === "fill" || part.fieldname === "overlay") {
           files[part.fieldname] = await part.toBuffer();
+        } else {
+          await part.toBuffer();
         }
       } else {
         fields[part.fieldname] = String(part.value);
@@ -296,7 +362,7 @@ export function buildApp(deps: {
     }
 
     const metaSchema = z.object({
-      childId: z.string().min(1),
+      childId: uuidSchema,
       pageId: z.string().trim().min(1).max(60),
       titleVi: z.string().trim().min(1).max(80),
       titleEn: z.string().trim().min(1).max(80)
@@ -345,7 +411,11 @@ export function buildApp(deps: {
   });
 
   app.post("/api/v1/artworks/:id/submit", { preHandler: requireFamily }, async (request, reply) => {
+    if (!applyRateLimit(writeLimiter, request, reply)) return;
     const { id } = request.params as { id: string };
+    if (!isValidUuid(id)) {
+      return reply.code(400).send({ error: "Invalid artwork ID format" });
+    }
     const found = await store.findArtworkOwner(id);
     if (!found || found.familyId !== request.authFamilyId) {
       return reply.code(404).send({ error: "Artwork not found" });
@@ -356,6 +426,9 @@ export function buildApp(deps: {
 
   app.delete("/api/v1/artworks/:id", { preHandler: requireFamily }, async (request, reply) => {
     const { id } = request.params as { id: string };
+    if (!isValidUuid(id)) {
+      return reply.code(400).send({ error: "Invalid artwork ID format" });
+    }
     const found = await store.findArtworkOwner(id);
     if (!found || found.familyId !== request.authFamilyId) {
       return reply.code(404).send({ error: "Artwork not found" });
@@ -383,7 +456,11 @@ export function buildApp(deps: {
   });
 
   app.post("/api/v1/artworks/:id/react", { preHandler: requireFamily }, async (request, reply) => {
+    if (!applyRateLimit(writeLimiter, request, reply)) return;
     const { id } = request.params as { id: string };
+    if (!isValidUuid(id)) {
+      return reply.code(400).send({ error: "Invalid artwork ID format" });
+    }
     const parsed = reactionSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: "Invalid reaction type" });
@@ -395,8 +472,49 @@ export function buildApp(deps: {
     return result;
   });
 
+  // ---- Protected Media Gate (APPROVED public composite OR owner family OR admin) ----
+  app.get("/media/:familyId/:artworkId/:file", async (request, reply) => {
+    const { familyId, artworkId, file } = request.params as {
+      familyId: string;
+      artworkId: string;
+      file: string;
+    };
+    const slot =
+      file === "composite.png" ? "composite" :
+      file === "fill.png" ? "fill" :
+      file === "overlay.png" ? "overlay" :
+      null;
+
+    if (!isValidUuid(familyId) || !isValidUuid(artworkId) || !slot) {
+      return reply.code(400).send({ error: "Invalid media path" });
+    }
+
+    const found = await store.findArtworkOwner(artworkId);
+    if (!found || found.familyId !== familyId) {
+      return reply.code(404).send({ error: "Artwork not found" });
+    }
+
+    const isPublicApproved = found.artwork.visibility === "APPROVED" && slot === "composite";
+    if (!isPublicApproved) {
+      const authHeader = request.headers.authorization;
+      const viewer = authHeader?.startsWith("Bearer ")
+        ? verifyFamilyToken(authHeader.slice(7).trim(), config.jwtSecret)
+        : null;
+      const isOwner = viewer?.sub === familyId;
+      const key = request.headers["x-admin-key"];
+      const providedKey = Array.isArray(key) ? key[0] : key;
+      const isAdmin = isValidAdminKey(providedKey, config.adminKey);
+      if (!isOwner && !isAdmin) {
+        return reply.code(403).send({ error: "Access denied for private artwork media" });
+      }
+    }
+
+    return sendMediaFile(reply, familyId, artworkId, slot, isPublicApproved);
+  });
+
   // ---- Admin Session Auth (HttpOnly Cookie) ----
   app.post("/api/v1/admin/login", async (request, reply) => {
+    if (!enforceAdminOrigin(request, reply)) return;
     if (!applyRateLimit(adminLoginLimiter, request, reply)) return;
     const parsed = adminLoginSchema.safeParse(request.body);
     if (!parsed.success || !isValidAdminKey(parsed.data.adminKey, config.adminKey)) {
@@ -408,6 +526,7 @@ export function buildApp(deps: {
   });
 
   app.post("/api/v1/admin/logout", async (request, reply) => {
+    if (!enforceAdminOrigin(request, reply)) return;
     reply.header("Set-Cookie", buildAdminCookie("", 0, isSecureRequest(request)));
     return { authenticated: false };
   });
@@ -423,19 +542,42 @@ export function buildApp(deps: {
 
   app.get("/api/v1/admin/artworks", { preHandler: requireAdmin }, async (request) => {
     const query = request.query as { visibility?: string };
-    const validVis: Visibility[] = ["PRIVATE", "PENDING_REVIEW", "APPROVED", "REJECTED"];
+    const validVis: Visibility[] = ["PENDING_REVIEW", "APPROVED", "REJECTED"];
     const visibility = validVis.includes(query.visibility as Visibility)
       ? (query.visibility as Visibility)
       : undefined;
     const items = await store.listModerationQueue(visibility);
-    return { items: items.map(serializeShowcase) };
+    return { items: items.map(serializeAdminShowcase) };
+  });
+
+  app.get("/api/v1/admin/artworks/:id/image", { preHandler: requireAdmin }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!isValidUuid(id)) {
+      return reply.code(400).send({ error: "Invalid artwork ID format" });
+    }
+    const found = await store.findArtworkOwner(id);
+    if (!found || found.artwork.visibility === "PRIVATE") {
+      return reply.code(404).send({ error: "Submitted artwork not found" });
+    }
+    return sendMediaFile(reply, found.familyId, id, "composite", false);
   });
 
   app.post("/api/v1/admin/artworks/:id/decision", { preHandler: requireAdmin }, async (request, reply) => {
+    if (!enforceAdminOrigin(request, reply)) return;
     const { id } = request.params as { id: string };
+    if (!isValidUuid(id)) {
+      return reply.code(400).send({ error: "Invalid artwork ID format" });
+    }
     const parsed = decisionSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: "Invalid decision" });
+    }
+    const found = await store.findArtworkOwner(id);
+    if (!found) {
+      return reply.code(404).send({ error: "Artwork not found" });
+    }
+    if (found.artwork.visibility === "PRIVATE") {
+      return reply.code(400).send({ error: "Cannot moderate a private artwork not submitted for review" });
     }
     const updated = await store.updateArtworkVisibility(id, parsed.data.decision);
     if (!updated) {
@@ -445,7 +587,11 @@ export function buildApp(deps: {
   });
 
   app.delete("/api/v1/admin/artworks/:id", { preHandler: requireAdmin }, async (request, reply) => {
+    if (!enforceAdminOrigin(request, reply)) return;
     const { id } = request.params as { id: string };
+    if (!isValidUuid(id)) {
+      return reply.code(400).send({ error: "Invalid artwork ID format" });
+    }
     const found = await store.findArtworkOwner(id);
     if (!found) {
       return reply.code(404).send({ error: "Artwork not found" });

@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-betapto}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_strong_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}
       POSTGRES_DB: ${POSTGRES_DB:-betapto}
     volumes:
       - pg_data:/var/lib/postgresql/data
@@ -25,13 +25,15 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      NODE_ENV: production
       PORT: 4000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-betapto}:${POSTGRES_PASSWORD:-change_me_strong_password}@postgres:5432/${POSTGRES_DB:-betapto}?schema=public
-      JWT_SECRET: ${JWT_SECRET:-change_me_jwt_secret_at_least_32_chars}
-      ADMIN_KEY: ${ADMIN_KEY:-change_me_admin_key}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-betapto}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}@postgres:5432/${POSTGRES_DB:-betapto}?schema=public
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in backend/.env}
+      ADMIN_KEY: ${ADMIN_KEY:?Set ADMIN_KEY in backend/.env}
       UPLOAD_DIR: /data/artworks
       PUBLIC_MEDIA_BASE_URL: /media
-      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      X_ACCEL_MEDIA_PREFIX: /_internal_media
+      CORS_ORIGIN: ${CORS_ORIGIN:-https://tomau.minhnv.work}
     volumes:
       - artworks_data:/data/artworks
     expose:

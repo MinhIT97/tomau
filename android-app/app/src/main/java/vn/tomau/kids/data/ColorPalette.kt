@@ -41,6 +41,36 @@ object ColorPalette {
         defaultColors[18]  // Charcoal
     )
 
+    val candyPastelColors: List<ColorItem> = listOf(
+        ColorItem("candy_strawberry", Color(0xFFFF9EB5), "Kem dâu", "Strawberry"),
+        ColorItem("candy_peach", Color(0xFFFFBC99), "Đào sữa", "Peach Milk"),
+        ColorItem("candy_lemon", Color(0xFFFFF08A), "Chanh kem", "Lemon Cream"),
+        ColorItem("candy_melon", Color(0xFFA6E89E), "Dưa lưới", "Melon"),
+        ColorItem("candy_mint", Color(0xFF98F0DC), "Bạc hà", "Sweet Mint"),
+        ColorItem("candy_sky", Color(0xFF99D8FF), "Mây xanh", "Baby Sky"),
+        ColorItem("candy_periwinkle", Color(0xFFB3BAFF), "Oải hương", "Periwinkle"),
+        ColorItem("candy_lilac", Color(0xFFD5A6FF), "Tím khoai môn", "Taro"),
+        ColorItem("candy_bubblegum", Color(0xFFFFADE7), "Kẹo hồng", "Bubblegum"),
+        ColorItem("candy_caramel", Color(0xFFD9A377), "Bánh quy", "Cookie"),
+        ColorItem("white", Color(0xFFFFFFFF), "Trắng", "White"),
+        ColorItem("dark", Color(0xFF566573), "Xám dịu", "Soft Slate")
+    )
+
+    val galaxyNeonColors: List<ColorItem> = listOf(
+        ColorItem("neon_ruby", Color(0xFFFF1F6E), "Hồng Neon", "Neon Rose"),
+        ColorItem("neon_flame", Color(0xFFFF6E1A), "Cam Rực", "Blaze Orange"),
+        ColorItem("neon_sun", Color(0xFFFFEA00), "Vàng Chói", "Solar Gold"),
+        ColorItem("neon_lime", Color(0xFF76FF03), "Xanh Lân Tinh", "Laser Lime"),
+        ColorItem("neon_jade", Color(0xFF00E676), "Ngọc Sáng", "Neon Jade"),
+        ColorItem("neon_cyan", Color(0xFF00E5FF), "Xanh Băng", "Cyber Cyan"),
+        ColorItem("neon_electric", Color(0xFF2979FF), "Xanh Tia Chớp", "Electric Blue"),
+        ColorItem("neon_violet", Color(0xFFA64DFF), "Tím Vũ Trụ", "Cosmic Violet"),
+        ColorItem("neon_magenta", Color(0xFFFF40FF), "Hồng Ngân Hà", "Plasma Pink"),
+        ColorItem("neon_star", Color(0xFFFFD166), "Ánh Sao", "Starlight"),
+        ColorItem("white", Color(0xFFFFFFFF), "Trắng Sáng", "Pure Glow"),
+        ColorItem("dark", Color(0xFF1B2340), "Đêm Sao", "Deep Space")
+    )
+
     val labBaseColors: List<ColorItem> = listOf(
         ColorItem("red", Color(0xFFFF4D5A), "Đỏ", "Red"),
         ColorItem("yellow", Color(0xFFFFD426), "Vàng", "Yellow"),
@@ -52,13 +82,6 @@ object ColorPalette {
         ColorItem("pink", Color(0xFFFF75B5), "Hồng", "Pink"),
         ColorItem("dark", Color(0xFF2C3E50), "Đen", "Black")
     )
-
-    private data class MixKey(val a: String, val b: String) {
-        constructor(x: String, y: String, normalized: Boolean) : this(
-            if (x <= y) x else y,
-            if (x <= y) y else x
-        )
-    }
 
     private val exactMixes: Map<Pair<String, String>, ColorMixResult> = mapOf(
         pair("red", "yellow") to ColorMixResult(

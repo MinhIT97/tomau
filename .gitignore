@@ -9,6 +9,7 @@ android-app/keystore.properties
 android-app/keystore/*.jks
 android-app/keystore/*.keystore
 android-app/play-store/*.aab
+play-store/*.aab
 
 # Download staging
 download/*.apk

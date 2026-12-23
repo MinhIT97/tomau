@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,6 +69,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import vn.tomau.kids.data.AppLanguage
 import vn.tomau.kids.data.AppSettings
 import vn.tomau.kids.data.CheerType
 import vn.tomau.kids.data.ColoringPage
@@ -118,8 +122,14 @@ fun PageDetailScreen(
         48 + allEntries.sumOf { settings.cheerCounts[it.id] ?: 0 }
     }
 
-    val linePreviewBmp = remember(page.lineResId) {
-        if (page.lineResId != 0) BitmapFactory.decodeResource(context.resources, page.lineResId) else null
+    val linePreviewBmp by produceState<Bitmap?>(initialValue = null, page.lineResId) {
+        value = if (page.lineResId != 0) {
+            withContext(Dispatchers.IO) {
+                BitmapFactory.decodeResource(context.resources, page.lineResId)
+            }
+        } else {
+            null
+        }
     }
 
     Box(
@@ -150,16 +160,17 @@ fun PageDetailScreen(
                             .background(Color.White)
                             .border(2.dp, page.cardTintColor, RoundedCornerShape(28.dp))
                     ) {
-                        if (linePreviewBmp != null) {
+                        val loadedLineBmp = linePreviewBmp
+                        if (loadedLineBmp != null) {
                             Image(
-                                bitmap = linePreviewBmp.asImageBitmap(),
+                                bitmap = loadedLineBmp.asImageBitmap(),
                                 contentDescription = page.titleVi,
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(18.dp)
                             )
-                        } else if (page.previewResId != 0) {
+                        } else if (page.lineResId == 0 && page.previewResId != 0) {
                             Image(
                                 painter = painterResource(id = page.previewResId),
                                 contentDescription = page.titleVi,
@@ -298,12 +309,20 @@ fun PageDetailScreen(
                         )
                     }
 
-                    val sec = lang.secondary(page.titleVi, page.titleEn)
-                    if (sec != null) {
+                    if (lang == AppLanguage.BILINGUAL) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = page.factVi,
                             fontSize = 13.sp,
+                            color = KidColors.InkSlate,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = page.factEn,
+                            fontSize = 12.sp,
                             color = KidColors.MutedInk,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -550,7 +569,8 @@ fun PageDetailScreen(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = KidColors.InkSlate,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }

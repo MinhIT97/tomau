@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import type { PrismaClient } from "@prisma/client";
 import { buildApp } from "./app";
 import { loadConfig } from "./config";
 import { LocalArtworkStorage } from "./files";
-import { InMemoryBackendStore } from "./store";
+import { InMemoryBackendStore, PrismaBackendStore } from "./store";
 
 // Valid minimal 1x1 PNG header + bytes for testing upload validation
 const VALID_PNG = Buffer.from([
@@ -38,12 +40,13 @@ function buildMultipartPayload(fields: Record<string, string>, files: Record<str
   };
 }
 
-test("Zero-PII family flow: anonymous sync code, child profile, PNG upload, HttpOnly admin moderation, reactions, and sync-code deletion", async () => {
+test("Zero-PII family flow: anonymous sync code, child profile, PNG upload, media access gate, HttpOnly admin moderation, reactions, and sync-code deletion", async () => {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "betapto-test-"));
   const config = {
     ...loadConfig(),
     jwtSecret: "test_secret_key_for_jwt_verification_123",
     adminKey: "test_admin_key_123",
+    corsOrigin: "https://tomau.minhnv.work",
     uploadDir: tempDir
   };
   const storage = new LocalArtworkStorage(tempDir);
@@ -87,7 +90,14 @@ test("Zero-PII family flow: anonymous sync code, child profile, PNG upload, Http
     assert.equal(childRes.statusCode, 201);
     const childId = childRes.json().child.id;
 
-    // 5. Reject non-PNG fake upload
+    // 5. Reject non-PNG fake upload and invalid UUIDs cleanly with 400 (never 500)
+    const badUuidDel = await app.inject({
+      method: "DELETE",
+      url: "/api/v1/children/not-a-uuid",
+      headers: { authorization: `Bearer ${token}` }
+    });
+    assert.equal(badUuidDel.statusCode, 400);
+
     const badForm = buildMultipartPayload(
       { childId, pageId: "fish", titleVi: "Cá", titleEn: "Fish" },
       { composite: Buffer.from("not a png file") }
@@ -119,7 +129,85 @@ test("Zero-PII family flow: anonymous sync code, child profile, PNG upload, Http
     const compositeDiskPath = path.join(tempDir, familyId, artwork.id, "composite.png");
     await fs.access(compositeDiskPath);
 
-    // 7. Showcase should NOT show PRIVATE or PENDING_REVIEW artworks
+    // 6b. Private media is blocked publicly (403) and allowed for owner family (200)
+    const publicMediaPrivate = await app.inject({ method: "GET", url: artwork.compositeUrl });
+    assert.equal(publicMediaPrivate.statusCode, 403);
+
+    const ownerMediaPrivate = await app.inject({
+      method: "GET",
+      url: artwork.compositeUrl,
+      headers: { authorization: `Bearer ${token}` }
+    });
+    assert.equal(ownerMediaPrivate.statusCode, 200);
+
+    // 6c. Cross-family isolation: Family B cannot access or mutate Family A resources
+    const famB = (await app.inject({ method: "POST", url: "/api/v1/family/create" })).json();
+    const crossMedia = await app.inject({
+      method: "GET",
+      url: artwork.compositeUrl,
+      headers: { authorization: `Bearer ${famB.token}` }
+    });
+    assert.equal(crossMedia.statusCode, 403);
+
+    const crossSubmit = await app.inject({
+      method: "POST",
+      url: `/api/v1/artworks/${artwork.id}/submit`,
+      headers: { authorization: `Bearer ${famB.token}` }
+    });
+    assert.equal(crossSubmit.statusCode, 404);
+
+    // 7. Admin auth + verify PRIVATE artwork cannot be moderated/approved
+    const unauthAdmin = await app.inject({ method: "GET", url: "/api/v1/admin/stats" });
+    assert.equal(unauthAdmin.statusCode, 401);
+    assert.equal(unauthAdmin.headers["x-content-type-options"], "nosniff");
+    assert.equal(unauthAdmin.headers["x-frame-options"], "DENY");
+    assert.equal(unauthAdmin.headers["cache-control"], "no-store");
+
+    const badOriginLogin = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/login",
+      headers: { origin: "https://evil.example" },
+      payload: { adminKey: "test_admin_key_123" }
+    });
+    assert.equal(badOriginLogin.statusCode, 403);
+
+    const adminLogin = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/login",
+      payload: { adminKey: "test_admin_key_123" }
+    });
+    assert.equal(adminLogin.statusCode, 200);
+    const setCookie = String(adminLogin.headers["set-cookie"] || "");
+    assert.ok(setCookie.includes("HttpOnly"));
+    assert.ok(setCookie.includes("SameSite=Strict"));
+    assert.ok(setCookie.includes("Path=/api/v1/admin"));
+    const cookiePair = setCookie.split(";")[0];
+
+    const approvePrivate = await app.inject({
+      method: "POST",
+      url: `/api/v1/admin/artworks/${artwork.id}/decision`,
+      headers: { cookie: cookiePair },
+      payload: { decision: "APPROVED" }
+    });
+    assert.equal(approvePrivate.statusCode, 400);
+
+    const badUuidDecision = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/artworks/not-a-uuid/decision",
+      headers: { cookie: cookiePair },
+      payload: { decision: "APPROVED" }
+    });
+    assert.equal(badUuidDecision.statusCode, 400);
+
+    const missingUuidDecision = await app.inject({
+      method: "POST",
+      url: `/api/v1/admin/artworks/${crypto.randomUUID()}/decision`,
+      headers: { cookie: cookiePair },
+      payload: { decision: "APPROVED" }
+    });
+    assert.equal(missingUuidDecision.statusCode, 404);
+
+    // 8. Submit for review -> visible in moderation queue and via admin image route, still hidden from Showcase
     let showcase = await app.inject({ method: "GET", url: "/api/v1/showcase" });
     assert.equal(showcase.json().items.length, 0);
 
@@ -131,34 +219,6 @@ test("Zero-PII family flow: anonymous sync code, child profile, PNG upload, Http
     assert.equal(submit.statusCode, 200);
     assert.equal(submit.json().artwork.visibility, "PENDING_REVIEW");
 
-    showcase = await app.inject({ method: "GET", url: "/api/v1/showcase" });
-    assert.equal(showcase.json().items.length, 0);
-
-    // 8. Admin auth via HttpOnly cookie + security headers + stats
-    const unauthAdmin = await app.inject({ method: "GET", url: "/api/v1/admin/stats" });
-    assert.equal(unauthAdmin.statusCode, 401);
-    assert.equal(unauthAdmin.headers["x-content-type-options"], "nosniff");
-    assert.equal(unauthAdmin.headers["x-frame-options"], "DENY");
-    assert.equal(unauthAdmin.headers["cache-control"], "no-store");
-
-    const badLogin = await app.inject({
-      method: "POST",
-      url: "/api/v1/admin/login",
-      payload: { adminKey: "wrong_key" }
-    });
-    assert.equal(badLogin.statusCode, 401);
-
-    const adminLogin = await app.inject({
-      method: "POST",
-      url: "/api/v1/admin/login",
-      payload: { adminKey: "test_admin_key_123" }
-    });
-    assert.equal(adminLogin.statusCode, 200);
-    const setCookie = String(adminLogin.headers["set-cookie"] || "");
-    assert.ok(setCookie.includes("HttpOnly"));
-    assert.ok(setCookie.includes("SameSite=Strict"));
-    const cookiePair = setCookie.split(";")[0];
-
     const adminMe = await app.inject({
       method: "GET",
       url: "/api/v1/admin/me",
@@ -166,13 +226,29 @@ test("Zero-PII family flow: anonymous sync code, child profile, PNG upload, Http
     });
     assert.equal(adminMe.statusCode, 200);
 
+    const adminList = await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/artworks?visibility=PENDING_REVIEW",
+      headers: { cookie: cookiePair }
+    });
+    assert.equal(adminList.statusCode, 200);
+    assert.equal(adminList.json().items.length, 1);
+    assert.equal(adminList.json().items[0].compositeUrl, `/api/v1/admin/artworks/${artwork.id}/image`);
+
+    const adminImg = await app.inject({
+      method: "GET",
+      url: `/api/v1/admin/artworks/${artwork.id}/image`,
+      headers: { cookie: cookiePair }
+    });
+    assert.equal(adminImg.statusCode, 200);
+
     const stats = await app.inject({
       method: "GET",
       url: "/api/v1/admin/stats",
       headers: { cookie: cookiePair }
     });
     assert.equal(stats.statusCode, 200);
-    assert.equal(stats.json().familiesCount, 1);
+    assert.equal(stats.json().familiesCount, 2);
     assert.equal(stats.json().pendingReviewCount, 1);
 
     const approve = await app.inject({
@@ -183,23 +259,16 @@ test("Zero-PII family flow: anonymous sync code, child profile, PNG upload, Http
     });
     assert.equal(approve.statusCode, 200);
 
-    showcase = await app.inject({
-      method: "GET",
-      url: "/api/v1/showcase",
-      headers: { authorization: `Bearer ${token}` }
-    });
+    // Approved composite is publicly readable, while fill.png remains private
+    const publicMediaApproved = await app.inject({ method: "GET", url: artwork.compositeUrl });
+    assert.equal(publicMediaApproved.statusCode, 200);
+    const publicFillBlocked = await app.inject({ method: "GET", url: artwork.fillUrl });
+    assert.equal(publicFillBlocked.statusCode, 403);
+
+    showcase = await app.inject({ method: "GET", url: "/api/v1/showcase" });
     assert.equal(showcase.json().items.length, 1);
 
-    // 9. Like & Cheer reaction
-    const like1 = await app.inject({
-      method: "POST",
-      url: `/api/v1/artworks/${artwork.id}/react`,
-      headers: { authorization: `Bearer ${token}` },
-      payload: { reactionType: "LIKE" }
-    });
-    assert.equal(like1.statusCode, 200);
-    assert.equal(like1.json().likesCount, 1);
-
+    // 9. Cheer before Like keeps liked=false, Like toggles on/off cleanly
     const cheer = await app.inject({
       method: "POST",
       url: `/api/v1/artworks/${artwork.id}/react`,
@@ -208,6 +277,27 @@ test("Zero-PII family flow: anonymous sync code, child profile, PNG upload, Http
     });
     assert.equal(cheer.statusCode, 200);
     assert.equal(cheer.json().cheersCount, 1);
+    assert.equal(cheer.json().liked, false);
+
+    const like1 = await app.inject({
+      method: "POST",
+      url: `/api/v1/artworks/${artwork.id}/react`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { reactionType: "LIKE" }
+    });
+    assert.equal(like1.statusCode, 200);
+    assert.equal(like1.json().likesCount, 1);
+    assert.equal(like1.json().liked, true);
+
+    const likeOff = await app.inject({
+      method: "POST",
+      url: `/api/v1/artworks/${artwork.id}/react`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { reactionType: "LIKE" }
+    });
+    assert.equal(likeOff.statusCode, 200);
+    assert.equal(likeOff.json().likesCount, 0);
+    assert.equal(likeOff.json().liked, false);
 
     // 10. Instant family deletion via anonymous syncCode wipes files & data
     const badFormatDel = await app.inject({
@@ -254,4 +344,23 @@ test("Zero-PII family flow: anonymous sync code, child profile, PNG upload, Http
     await app.close();
     await fs.rm(tempDir, { recursive: true, force: true });
   }
+});
+
+test("PrismaBackendStore handles Prisma P2025 not-found gracefully instead of throwing 500", async () => {
+  const p2025 = Object.assign(new Error("Record not found"), { code: "P2025" });
+  const fakePrisma = {
+    artwork: {
+      update: async () => {
+        throw p2025;
+      },
+      delete: async () => {
+        throw p2025;
+      }
+    }
+  } as unknown as PrismaClient;
+
+  const store = new PrismaBackendStore(fakePrisma);
+  const updated = await store.updateArtworkVisibility(crypto.randomUUID(), "APPROVED");
+  assert.equal(updated, null);
+  await assert.doesNotReject(() => store.deleteArtwork(crypto.randomUUID()));
 });

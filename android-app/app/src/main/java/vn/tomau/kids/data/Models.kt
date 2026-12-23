@@ -14,12 +14,20 @@ enum class AppLanguage {
     BILINGUAL
 }
 
+enum class StudioPlayMode(val labelVi: String, val labelEn: String) {
+    FREE("Tự do", "Free"),
+    COLOR_QUEST("Tìm & Tô", "Find & Color"),
+    COLOR_BY_NUMBER("Theo số 1·2·3", "By Number")
+}
+
 enum class BrushType {
     FILL_BUCKET,
     MARKER,
     CRAYON,
     WATERCOLOR,
     GLOW,
+    RAINBOW,
+    GLITTER,
     STICKER,
     ERASER
 }
@@ -32,14 +40,74 @@ enum class StickerType(val labelVi: String, val labelEn: String) {
     SMILE("Mặt cười", "Smile"),
     SUN("Mặt trời", "Sun"),
     DROP("Giọt nước", "Drop"),
-    LEAF("Chiếc lá", "Leaf")
+    LEAF("Chiếc lá", "Leaf"),
+    CROWN("Vương miện", "Crown"),
+    RAINBOW_ICON("Cầu vồng", "Rainbow"),
+    PAW("Chân mèo", "Kitty Paw")
 }
+
+enum class ColorThemePack(val labelVi: String, val labelEn: String) {
+    CLASSIC("Cơ bản", "Classic"),
+    CANDY_PASTEL("Kẹo Ngọt", "Candy"),
+    GALAXY_NEON("Vũ Trụ Neon", "Neon")
+}
+
+enum class ArtworkFrame(val labelVi: String, val labelEn: String) {
+    NONE("Không khung", "None"),
+    WOOD("Khung gỗ", "Wood"),
+    GOLDEN_STARS("Sao vàng", "Gold Stars"),
+    FAIRYTALE("Cổ tích", "Fairytale")
+}
+
+enum class TracingGuide(val labelVi: String, val labelEn: String) {
+    NONE("Giấy trơn", "Blank"),
+    LETTER_A("Chữ A", "Letter A"),
+    NUMBERS_123("Số 1·2·3", "1·2·3"),
+    FISH("Chú Cá", "Fish"),
+    HOUSE("Ngôi Nhà", "House"),
+    FLOWER("Bông Hoa", "Flower"),
+    ROCKET("Tên Lửa", "Rocket")
+}
+
+enum class KidProfile(
+    val id: String,
+    val emoji: String,
+    val nameVi: String,
+    val nameEn: String,
+    val bgHex: Long
+) {
+    CAT("cat", "🐱", "Bé Mèo", "Kitty", 0xFFFFE4EC),
+    DINO("dino", "🦖", "Khủng Long", "Dino", 0xFFE3F9EC),
+    UNICORN("unicorn", "🦄", "Kỳ Lân", "Unicorn", 0xFFEDE6FF);
+
+    companion object {
+        fun fromId(id: String?): KidProfile = entries.find { it.id == id } ?: CAT
+    }
+}
+
+enum class DailyTaskKind {
+    COLOR_PAGES,
+    WIN_QUEST,
+    WIN_NUMBERS,
+    MIX_COLORS,
+    USE_STICKERS
+}
+
+data class DailyTask(
+    val id: String,
+    val kind: DailyTaskKind,
+    val titleVi: String,
+    val titleEn: String,
+    val targetCount: Int
+)
 
 enum class PageCategory(val labelVi: String, val labelEn: String) {
     ALL("Tất cả", "All"),
+    SPECIAL("Đặc biệt", "Special"),
     FAVORITES("Yêu thích", "Favorites"),
     ANIMALS("Động vật", "Animals"),
     VIETNAM("Việt Nam", "Vietnam"),
+    VEHICLES("Xe & Vũ trụ", "Vehicles"),
     NATURE("Thiên nhiên", "Nature"),
     LETTERS_NUMBERS("Chữ & Số", "ABC & 123")
 }
@@ -112,7 +180,20 @@ data class SavedArtwork(
     val overlayPath: String?
 )
 
+data class AchievementBadge(
+    val id: String,
+    val emoji: String,
+    val titleVi: String,
+    val titleEn: String,
+    val descVi: String,
+    val descEn: String,
+    val accentHex: Long,
+    val bgHex: Long,
+    val targetCount: Int = 1
+)
+
 data class AppSettings(
+    val activeProfileId: String = KidProfile.CAT.id,
     val ageMode: AgeMode = AgeMode.TODDLER_2_4,
     val language: AppLanguage = AppLanguage.BILINGUAL,
     val soundEnabled: Boolean = true,
@@ -123,7 +204,27 @@ data class AppSettings(
     val favoritePageIds: Set<String> = emptySet(),
     val likedShowcaseIds: Set<String> = emptySet(),
     val cheerCounts: Map<String, Int> = emptyMap(),
-    val userShowcasePosts: List<ShowcaseEntry> = emptyList()
+    val userShowcasePosts: List<ShowcaseEntry> = emptyList(),
+    val completedPageIds: Set<String> = emptySet(),
+    val unlockedBadgeIds: Set<String> = emptySet(),
+    val questWinsCount: Int = 0,
+    val colorByNumberWinsCount: Int = 0,
+    val mixedColorsCount: Int = 0,
+    val stickerUsedCount: Int = 0,
+    val unlockedSpecialPageIds: Set<String> = emptySet(),
+    val unlockAllPages: Boolean = false,
+    val starKeys: Int = 0,
+    val bonusPuzzlePieces: Map<String, Int> = emptyMap(),
+    val forceUnlockedPageIds: Set<String> = emptySet(),
+    val dailyQuestDate: String = "",
+    val dailyRewardClaimedDate: String = "",
+    val dailyStartCompletedCount: Int = 0,
+    val dailyStartQuestWins: Int = 0,
+    val dailyStartNumberWins: Int = 0,
+    val dailyStartMixedCount: Int = 0,
+    val dailyStartStickerCount: Int = 0,
+    val selectedColorTheme: ColorThemePack = ColorThemePack.CLASSIC,
+    val selectedFrame: ArtworkFrame = ArtworkFrame.NONE
 )
 
 fun AppLanguage.pick(vi: String, en: String): String = when (this) {

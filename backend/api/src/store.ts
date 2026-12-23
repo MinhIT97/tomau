@@ -183,14 +183,23 @@ export class PrismaBackendStore implements BackendStore {
   }
 
   async updateArtworkVisibility(artworkId: string, visibility: Visibility) {
-    return this.prisma.artwork.update({
-      where: { id: artworkId },
-      data: { visibility }
-    });
+    try {
+      return await this.prisma.artwork.update({
+        where: { id: artworkId },
+        data: { visibility }
+      });
+    } catch (err) {
+      if ((err as { code?: string }).code === "P2025") return null;
+      throw err;
+    }
   }
 
   async deleteArtwork(artworkId: string) {
-    await this.prisma.artwork.delete({ where: { id: artworkId } });
+    try {
+      await this.prisma.artwork.delete({ where: { id: artworkId } });
+    } catch (err) {
+      if ((err as { code?: string }).code !== "P2025") throw err;
+    }
   }
 
   async listShowcase(params: { pageId?: string; sort: "popular" | "recent"; viewerFamilyId?: string }): Promise<ShowcaseItem[]> {
@@ -261,16 +270,28 @@ export class PrismaBackendStore implements BackendStore {
             where: { id: artworkId },
             data: { cheersCount: { increment: 1 } }
           });
-          return { liked: true, likesCount: updated.likesCount, cheersCount: updated.cheersCount };
+          const hasLike = await tx.artworkReaction.findUnique({
+            where: { artworkId_familyId_reactionType: { artworkId, familyId, reactionType: "LIKE" } }
+          });
+          return { liked: Boolean(hasLike), likesCount: updated.likesCount, cheersCount: updated.cheersCount };
         }
-        return { liked: true, likesCount: artwork.likesCount, cheersCount: artwork.cheersCount };
+        const hasLike = await tx.artworkReaction.findUnique({
+          where: { artworkId_familyId_reactionType: { artworkId, familyId, reactionType: "LIKE" } }
+        });
+        return { liked: Boolean(hasLike), likesCount: artwork.likesCount, cheersCount: artwork.cheersCount };
       }
     });
   }
 
   async listModerationQueue(visibility?: Visibility): Promise<ShowcaseItem[]> {
+    const allowedVis: Visibility[] = ["PENDING_REVIEW", "APPROVED", "REJECTED"];
+    const whereClause =
+      visibility && allowedVis.includes(visibility)
+        ? { visibility }
+        : { visibility: { in: allowedVis } };
+
     const rows = await this.prisma.artwork.findMany({
-      where: visibility ? { visibility } : {},
+      where: whereClause,
       include: {
         child: {
           select: {
@@ -378,6 +399,10 @@ export class InMemoryBackendStore implements BackendStore {
     if (!child || child.familyId !== familyId) return [];
     const artIds = [...this.artworks.values()].filter((a) => a.childId === childId).map((a) => a.id);
     artIds.forEach((id) => this.artworks.delete(id));
+    for (const key of [...this.reactions]) {
+      const [aid] = key.split(":");
+      if (artIds.includes(aid)) this.reactions.delete(key);
+    }
     this.children.delete(childId);
     return artIds;
   }
@@ -480,13 +505,15 @@ export class InMemoryBackendStore implements BackendStore {
         this.reactions.add(key);
         art.cheersCount += 1;
       }
-      return { liked: true, likesCount: art.likesCount, cheersCount: art.cheersCount };
+      const hasLike = this.reactions.has(`${artworkId}:${familyId}:LIKE`);
+      return { liked: hasLike, likesCount: art.likesCount, cheersCount: art.cheersCount };
     }
   }
 
   async listModerationQueue(visibility?: Visibility) {
+    const allowedVis: Visibility[] = ["PENDING_REVIEW", "APPROVED", "REJECTED"];
     return [...this.artworks.values()]
-      .filter((a) => !visibility || a.visibility === visibility)
+      .filter((a) => (visibility ? allowedVis.includes(visibility) && a.visibility === visibility : allowedVis.includes(a.visibility)))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
       .map((a) => this.toShowcaseItem(a))
       .filter((x): x is ShowcaseItem => x !== null);

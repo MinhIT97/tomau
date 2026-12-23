@@ -3,7 +3,11 @@
 
     <!-- Offline-first & Play Families compliant:
          Intentionally NO INTERNET permission, NO AD_ID permission,
-         NO location/contacts/camera/microphone permissions. -->
+         NO location/contacts/camera/microphone permissions.
+         WRITE_EXTERNAL_STORAGE is scoped to API <= 28 only for MediaStore gallery export. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <application
         android:allowBackup="false"

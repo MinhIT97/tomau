@@ -48,6 +48,25 @@ export class LocalArtworkStorage {
     return relPath;
   }
 
+  async readPng(
+    parentId: string,
+    artworkId: string,
+    slot: "composite" | "fill" | "overlay"
+  ): Promise<Buffer | null> {
+    assertSafeSegment(parentId);
+    assertSafeSegment(artworkId);
+    const fullPath = path.resolve(this.rootDir, parentId, artworkId, `${slot}.png`);
+    if (!fullPath.startsWith(path.resolve(this.rootDir) + path.sep)) {
+      throw new Error("Path traversal blocked");
+    }
+    try {
+      return await fs.readFile(fullPath);
+    } catch (err) {
+      if ((err as { code?: string }).code === "ENOENT") return null;
+      throw err;
+    }
+  }
+
   async deleteArtworkFolder(parentId: string, artworkId: string): Promise<void> {
     assertSafeSegment(parentId);
     assertSafeSegment(artworkId);

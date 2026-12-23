@@ -5,14 +5,15 @@ Kiến trúc **Zero-PII (Không thu thập dữ liệu cá nhân)**: không có 
 Hạ tầng chạy bằng **Docker Compose** gồm:
 - `postgres` (`PostgreSQL 16`): Lưu `FamilySpace` (chỉ giữ mã băm SHA-256 của `syncCode`), `ChildProfile` (biệt danh ẩn danh), `Artwork` (metadata tranh), và `ArtworkReaction` (lượt thả tim/vỗ tay).
 - `api` (`Node.js 22 + TypeScript + Fastify + Prisma`): REST API `/api/v1/*`.
-- `nginx` (`nginx:alpine`): Phục vụ `website/` tại `/`, Admin kiểm duyệt tranh tại `/admin/`, ảnh tĩnh từ Docker Volume `/data/artworks` tại `/media/`, và reverse proxy `/api/`.
+- `nginx` (`nginx:alpine`): Phục vụ `website/` tại `/`, Admin kiểm duyệt tranh tại `/admin/`, điều phối `/media/` qua cổng phân quyền API (`X-Accel-Redirect` từ `/data/artworks`), và reverse proxy `/api/`.
 
 ## 1. Chạy bằng Docker (trên VPS / Server hoặc máy có Docker Desktop)
 
 ```bash
 cd backend
 cp .env.example .env
-# Sửa JWT_SECRET, ADMIN_KEY và POSTGRES_PASSWORD trong .env
+# BẮT BUỘC sửa JWT_SECRET (>= 32 ký tự), ADMIN_KEY (>= 16 ký tự), POSTGRES_PASSWORD và CORS_ORIGIN trong .env
+# Docker Compose và server production sẽ từ chối khởi động nếu còn giá trị mặc định
 # Nếu trước đó đã chạy bản DB cũ có bảng parents, xóa volume cũ trước: docker compose down -v
 docker compose up -d --build
 ```

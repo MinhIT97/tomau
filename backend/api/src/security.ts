@@ -66,7 +66,7 @@ export function buildAdminCookie(value: string, maxAgeSec: number, secure: boole
   const attrs = [
     `${ADMIN_COOKIE_NAME}=${encodeURIComponent(value)}`,
     "HttpOnly",
-    "Path=/",
+    "Path=/api/v1/admin",
     "SameSite=Strict",
     `Max-Age=${maxAgeSec}`
   ];

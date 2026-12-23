@@ -101,7 +101,10 @@ fun ArtistPaletteTray(
     language: AppLanguage,
     onSelectColor: (ColorItem) -> Unit,
     onOpenMixer: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    numberBadges: Map<String, Int> = emptyMap(),
+    highlightedColorId: String? = null,
+    showMixerButton: Boolean = true
 ) {
     val wellSize = if (isToddler) 58.dp else 50.dp
 
@@ -126,56 +129,58 @@ fun ArtistPaletteTray(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Iconic painter's palette thumb hole + Mix button
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.clickable(onClick = onOpenMixer)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(wellSize)
-                        .shadow(4.dp, CircleShape)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.sweepGradient(
-                                listOf(
-                                    Color(0xFFFF4D5A),
-                                    Color(0xFFFFB703),
-                                    Color(0xFF28B463),
-                                    Color(0xFF3F8CFF),
-                                    Color(0xFF8E5FF5),
-                                    Color(0xFFFF4D5A)
+            if (showMixerButton) {
+                // Iconic painter's palette thumb hole + Mix button
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.clickable(onClick = onOpenMixer)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(wellSize)
+                            .shadow(4.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.sweepGradient(
+                                    listOf(
+                                        Color(0xFFFF4D5A),
+                                        Color(0xFFFFB703),
+                                        Color(0xFF28B463),
+                                        Color(0xFF3F8CFF),
+                                        Color(0xFF8E5FF5),
+                                        Color(0xFFFF4D5A)
+                                    )
                                 )
                             )
+                            .padding(4.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFFF8EC)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ColorLens,
+                            contentDescription = language.primary("Pha màu", "Mix"),
+                            tint = KidColors.InkSlate,
+                            modifier = Modifier.size(if (isToddler) 28.dp else 24.dp)
                         )
-                        .padding(4.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFFFF8EC)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ColorLens,
-                        contentDescription = language.primary("Pha màu", "Mix"),
-                        tint = KidColors.InkSlate,
-                        modifier = Modifier.size(if (isToddler) 28.dp else 24.dp)
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = language.primary("Pha màu", "Mix"),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF5D4023)
                     )
                 }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = language.primary("Pha màu", "Mix"),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Color(0xFF5D4023)
+
+                // Subtle wooden divider
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .height(42.dp)
+                        .background(Color(0xFFD0AC77), RoundedCornerShape(2.dp))
                 )
             }
-
-            // Subtle wooden divider
-            Box(
-                modifier = Modifier
-                    .width(2.dp)
-                    .height(42.dp)
-                    .background(Color(0xFFD0AC77), RoundedCornerShape(2.dp))
-            )
 
             // Recessed paint wells
             palette.forEach { item ->
@@ -184,6 +189,8 @@ fun ArtistPaletteTray(
                     item = item,
                     selected = selected,
                     wellSize = wellSize,
+                    numberBadge = numberBadges[item.id],
+                    isHighlighted = highlightedColorId == item.id,
                     onClick = { onSelectColor(item) }
                 )
             }
@@ -196,17 +203,31 @@ private fun PaintWellSwatch(
     item: ColorItem,
     selected: Boolean,
     wellSize: Dp,
+    numberBadge: Int? = null,
+    isHighlighted: Boolean = false,
     onClick: () -> Unit
 ) {
     val isLight = item.color.luminance() > 0.72f
     Box(
         modifier = Modifier
             .size(wellSize)
-            .scale(if (selected) 1.12f else 1f)
+            .scale(
+                when {
+                    selected -> 1.13f
+                    isHighlighted -> 1.12f
+                    else -> 1f
+                }
+            )
             // Outer recessed wooden/ceramic rim
             .clip(CircleShape)
-            .background(if (selected) KidColors.InkSlate else Color(0xFFD9BC8C))
-            .padding(if (selected) 3.5.dp else 2.5.dp)
+            .background(
+                when {
+                    selected -> KidColors.InkSlate
+                    isHighlighted -> Color(0xFFFFB300)
+                    else -> Color(0xFFD9BC8C)
+                }
+            )
+            .padding(if (selected || isHighlighted) 3.5.dp else 2.5.dp)
             // Paint well cup
             .clip(CircleShape)
             .background(Color(0xFFFFFAF2))
@@ -225,7 +246,24 @@ private fun PaintWellSwatch(
                 .background(Color.White.copy(alpha = if (isLight) 0.75f else 0.52f))
         )
 
-        if (selected) {
+        if (numberBadge != null) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .align(Alignment.Center)
+                    .clip(CircleShape)
+                    .background(Color(0xF5FFFFFF))
+                    .border(1.5.dp, KidColors.InkSlate, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = numberBadge.toString(),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = KidColors.InkSlate
+                )
+            }
+        } else if (selected) {
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = null,

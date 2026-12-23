@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import vn.tomau.kids.data.AppLanguage
 import vn.tomau.kids.data.ShowcaseRepository
-import vn.tomau.kids.data.pick
 import vn.tomau.kids.data.primary
 import vn.tomau.kids.ui.theme.KidColors
 

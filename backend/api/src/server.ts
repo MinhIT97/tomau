@@ -4,15 +4,39 @@ import { loadConfig } from "./config";
 import { LocalArtworkStorage } from "./files";
 import { PrismaBackendStore } from "./store";
 
+function assertProductionSecurity(config: ReturnType<typeof loadConfig>): void {
+  const weakJwt =
+    config.jwtSecret.includes("change_me") ||
+    config.jwtSecret.includes("dev_insecure") ||
+    config.jwtSecret.length < 32;
+  const weakAdmin =
+    config.adminKey.includes("change_me") ||
+    config.adminKey.includes("dev_insecure") ||
+    config.adminKey.length < 16;
+
+  if (config.isProduction) {
+    if (weakJwt) {
+      throw new Error("SECURITY ERROR: JWT_SECRET must be set to a strong 32+ character secret in production.");
+    }
+    if (weakAdmin) {
+      throw new Error("SECURITY ERROR: ADMIN_KEY must be set to a strong 16+ character secret in production.");
+    }
+    if (config.corsOrigin.trim() === "*") {
+      throw new Error("SECURITY ERROR: CORS_ORIGIN='*' cannot be used with credentials in production.");
+    }
+  } else {
+    if (weakJwt) {
+      console.warn("[SECURITY WARNING] Weak/default JWT_SECRET detected! Set a strong 32+ char secret in .env.");
+    }
+    if (weakAdmin) {
+      console.warn("[SECURITY WARNING] Weak/default ADMIN_KEY detected! Set a strong admin secret in .env.");
+    }
+  }
+}
+
 async function main() {
   const config = loadConfig();
-
-  if (config.jwtSecret.includes("change_me") || config.jwtSecret.includes("dev_insecure")) {
-    console.warn("[SECURITY WARNING] Default JWT_SECRET detected! Set a strong 32+ char secret in .env.");
-  }
-  if (config.adminKey.includes("change_me") || config.adminKey.includes("dev_insecure")) {
-    console.warn("[SECURITY WARNING] Default ADMIN_KEY detected! Set a strong admin secret in .env.");
-  }
+  assertProductionSecurity(config);
 
   const prisma = new PrismaClient();
   await prisma.$connect();

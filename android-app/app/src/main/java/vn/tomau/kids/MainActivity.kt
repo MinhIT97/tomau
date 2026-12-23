@@ -1,14 +1,20 @@
 package vn.tomau.kids
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -26,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import vn.tomau.kids.data.AchievementsRepository
 import vn.tomau.kids.data.AgeMode
 import vn.tomau.kids.data.AppLanguage
 import vn.tomau.kids.data.AppSettings
@@ -33,6 +40,8 @@ import vn.tomau.kids.data.ArtworkStorage
 import vn.tomau.kids.data.ColorItem
 import vn.tomau.kids.data.ColoringPage
 import vn.tomau.kids.data.ColoringPagesRepository
+import vn.tomau.kids.data.DailyQuestManager
+import vn.tomau.kids.data.PageUnlockManager
 import vn.tomau.kids.data.SavedArtwork
 import vn.tomau.kids.data.SettingsStore
 import vn.tomau.kids.data.ShowcaseEntry
@@ -47,6 +56,7 @@ import vn.tomau.kids.ui.screens.GalleryScreen
 import vn.tomau.kids.ui.screens.HomeScreen
 import vn.tomau.kids.ui.screens.PageDetailScreen
 import vn.tomau.kids.ui.screens.ParentCornerScreen
+import vn.tomau.kids.ui.screens.StickerAlbumScreen
 import vn.tomau.kids.ui.theme.BeTapToTheme
 import vn.tomau.kids.ui.theme.KidColors
 
@@ -62,6 +72,7 @@ private sealed class AppScreen {
     ) : AppScreen()
     data object ColorLab : AppScreen()
     data object Gallery : AppScreen()
+    data object StickerAlbum : AppScreen()
     data object ParentCorner : AppScreen()
 }
 
@@ -75,7 +86,9 @@ private enum class GateActionType {
 
 private data class PendingGateAction(
     val type: GateActionType,
-    val artwork: SavedArtwork? = null
+    val artwork: SavedArtwork? = null,
+    val shareImagePath: String? = null,
+    val shareTitle: String? = null
 )
 
 class MainActivity : ComponentActivity() {
@@ -112,15 +125,76 @@ private fun BeTapToApp() {
     var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Home) }
     var pendingGate by remember { mutableStateOf<PendingGateAction?>(null) }
     var shareTargetArtwork by remember { mutableStateOf<SavedArtwork?>(null) }
+    var pendingPermissionExport by remember { mutableStateOf<SavedArtwork?>(null) }
     var showEyeRest by remember { mutableStateOf(false) }
+
+    val exportPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val target = pendingPermissionExport
+        pendingPermissionExport = null
+        if (granted && target != null) {
+            scope.launch {
+                val ok = artworkStorage.exportToGallery(target)
+                val msg = if (ok) {
+                    settings.language.primary(
+                        "Đã lưu ảnh vào Thư viện (Pictures/BeTapTo)!",
+                        "Saved to Photos (Pictures/BeTapTo)!"
+                    )
+                } else {
+                    settings.language.primary(
+                        "Không thể xuất ảnh lúc này.",
+                        "Could not export image."
+                    )
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+        } else if (!granted && target != null) {
+            Toast.makeText(
+                context,
+                settings.language.primary(
+                    "Cần cấp quyền lưu trữ để xuất ảnh ra Thư viện.",
+                    "Storage permission is needed to save to Photos."
+                ),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     LaunchedEffect(settings.soundEnabled, settings.voiceEnabled) {
         soundManager.soundEnabled = settings.soundEnabled
         soundManager.voiceEnabled = settings.voiceEnabled
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(settings.activeProfileId) {
+        artworkStorage.activeProfileId = settings.activeProfileId
         savedArtworks = artworkStorage.loadAllArtworks()
+        settingsStore.syncDailyQuestDate(DailyQuestManager.currentDateIso())
+    }
+
+    LaunchedEffect(
+        settings.completedPageIds,
+        settings.questWinsCount,
+        settings.colorByNumberWinsCount,
+        settings.mixedColorsCount,
+        settings.customMixedColors.size,
+        settings.stickerUsedCount,
+        settings.unlockedBadgeIds
+    ) {
+        val newlyUnlocked = AchievementsRepository.newlyUnlockedBadges(settings)
+        if (newlyUnlocked.isNotEmpty()) {
+            settingsStore.unlockBadges(newlyUnlocked.map { it.id }.toSet())
+            val firstBadge = newlyUnlocked.first()
+            soundManager.playCelebrate()
+            Toast.makeText(
+                context,
+                settings.language.primary(
+                    "Mở khóa huy hiệu: ${firstBadge.emoji} ${firstBadge.titleVi}!",
+                    "Badge unlocked: ${firstBadge.emoji} ${firstBadge.titleEn}!"
+                ),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     LaunchedEffect(settings.eyeRestMinutes, showEyeRest) {
@@ -134,14 +208,9 @@ private fun BeTapToApp() {
         onDispose { soundManager.shutdown() }
     }
 
-    BackHandler(enabled = currentScreen !is AppScreen.Home) {
+    BackHandler(enabled = currentScreen !is AppScreen.Home && currentScreen !is AppScreen.Studio) {
         soundManager.playClick()
-        currentScreen = when (val s = currentScreen) {
-            is AppScreen.Studio -> {
-                if (s.page.isFreeDraw) AppScreen.Home else AppScreen.PageDetail(s.page)
-            }
-            else -> AppScreen.Home
-        }
+        currentScreen = AppScreen.Home
     }
 
     Box(
@@ -174,12 +243,88 @@ private fun BeTapToApp() {
                         }
                         currentScreen = AppScreen.Gallery
                     },
+                    onOpenStickerAlbum = {
+                        soundManager.playPop()
+                        currentScreen = AppScreen.StickerAlbum
+                    },
                     onOpenParentCorner = {
                         pendingGate = PendingGateAction(GateActionType.OPEN_PARENT_CORNER)
                     },
+                    onAssembleSpecialPage = { pageId ->
+                        scope.launch { settingsStore.unlockSpecialPage(pageId) }
+                    },
+                    onSelectProfile = { profile ->
+                        if (profile.id != settings.activeProfileId) {
+                            soundManager.playCelebrate()
+                            scope.launch { settingsStore.switchProfile(profile.id) }
+                            Toast.makeText(
+                                context,
+                                settings.language.primary(
+                                    "Đã chuyển sang góc vẽ ${profile.emoji} ${profile.nameVi}!",
+                                    "Switched to ${profile.emoji} ${profile.nameEn}'s studio!"
+                                ),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    onClaimDailyReward = {
+                        val todayIso = DailyQuestManager.currentDateIso()
+                        if (DailyQuestManager.isRewardReady(settings, todayIso)) {
+                            soundManager.playCelebrate()
+                            scope.launch { settingsStore.claimDailyReward(todayIso) }
+                            Toast.makeText(
+                                context,
+                                settings.language.primary(
+                                    "🔑 Nhận +1 Chìa Khóa Sao! Dùng để mở tranh hoặc thêm mảnh ghép!",
+                                    "🔑 +1 Star Key claimed! Use it to unlock pages or puzzle pieces!"
+                                ),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    },
+                    onUseStarKeyUnlockPage = { pageId ->
+                        soundManager.playCelebrate()
+                        scope.launch { settingsStore.spendStarKeyUnlockPage(pageId) }
+                        Toast.makeText(
+                            context,
+                            settings.language.primary(
+                                "🔓 Đã dùng 1 Chìa Khóa Sao mở tranh ngay!",
+                                "🔓 Used 1 Star Key to unlock this page!"
+                            ),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    onUseStarKeyBonusPiece = { category ->
+                        soundManager.playCelebrate()
+                        scope.launch { settingsStore.spendStarKeyAddBonusPiece(category) }
+                        Toast.makeText(
+                            context,
+                            settings.language.primary(
+                                "🧩 Đã thêm +1 Mảnh Vàng cho chủ đề này!",
+                                "🧩 Added +1 Golden Piece to this theme!"
+                            ),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    onPlaySoundPop = { soundManager.playPop() },
+                    onPlaySoundCelebrate = { soundManager.playCelebrate() },
+                    onSpeakLockedHint = { vi, en -> soundManager.speak(vi, en, settings.language) },
                     onSelectAgeMode = { mode ->
                         if (settings.ageMode != mode) {
-                            soundManager.playClick()
+                            soundManager.playPop()
+                            if (mode == AgeMode.TODDLER_2_4) {
+                                soundManager.speak(
+                                    "Chế độ Bé Nhỏ 2 đến 4 tuổi! Hình thật to và 3 bút đơn giản!",
+                                    "Toddler mode 2 to 4! Large cards and 3 easy tools!",
+                                    settings.language
+                                )
+                            } else {
+                                soundManager.speak(
+                                    "Chế độ Khám Phá 5 đến 8 tuổi! Đầy đủ 7 bút vẽ và 19 sắc màu!",
+                                    "Explorer mode 5 to 8! Full 7 brushes and 19 artist colors!",
+                                    settings.language
+                                )
+                            }
                             scope.launch { settingsStore.setAgeMode(mode) }
                         }
                     },
@@ -215,9 +360,17 @@ private fun BeTapToApp() {
                             shareTargetArtwork = existing
                         } else {
                             scope.launch {
-                                val blankSaved = artworkStorage.saveArtwork(null, screen.page, null, null)
-                                savedArtworks = artworkStorage.loadAllArtworks()
-                                pendingGate = PendingGateAction(GateActionType.SHARE_EXTERNAL_ARTWORK, blankSaved)
+                                val tempPath = artworkStorage.prepareBlankShareFile(screen.page)
+                                if (tempPath != null) {
+                                    pendingGate = PendingGateAction(
+                                        type = GateActionType.SHARE_EXTERNAL_ARTWORK,
+                                        shareImagePath = tempPath,
+                                        shareTitle = settings.language.primary(
+                                            "Tranh tô màu cho bé: ${screen.page.titleVi}",
+                                            "KidColor Page: ${screen.page.titleEn}"
+                                        )
+                                    )
+                                }
                             }
                         }
                     },
@@ -248,12 +401,12 @@ private fun BeTapToApp() {
                     settings = settings,
                     soundManager = soundManager,
                     onSave = { id, page, fill, overlay ->
-                        val saved = artworkStorage.saveArtwork(id, page, fill, overlay)
+                        val saved = artworkStorage.saveArtwork(id, page, fill, overlay, frame = settings.selectedFrame)
                         savedArtworks = artworkStorage.loadAllArtworks()
                         saved.id
                     },
                     onShareCurrent = { id, page, fill, overlay ->
-                        val saved = artworkStorage.saveArtwork(id, page, fill, overlay)
+                        val saved = artworkStorage.saveArtwork(id, page, fill, overlay, frame = settings.selectedFrame)
                         savedArtworks = artworkStorage.loadAllArtworks()
                         shareTargetArtwork = saved
                         saved.id
@@ -261,8 +414,54 @@ private fun BeTapToApp() {
                     onSaveCustomColor = { custom ->
                         scope.launch { settingsStore.addCustomMixedColor(custom) }
                     },
+                    onSelectColorTheme = { pack ->
+                        scope.launch { settingsStore.setColorTheme(pack) }
+                    },
+                    onSelectFrame = { frame ->
+                        scope.launch { settingsStore.setArtworkFrame(frame) }
+                    },
                     onToggleSmartBumper = { enabled ->
                         scope.launch { settingsStore.setSmartBumper(enabled) }
+                    },
+                    onPageCompleted = { completedPageId ->
+                        val simulatedAfter = settings.copy(
+                            completedPageIds = settings.completedPageIds + completedPageId
+                        )
+                        val newlyReadySpecial = PageUnlockManager.newlyUnlockedSpecialReadyPages(settings, simulatedAfter)
+                        val newlyUnlockedStd = PageUnlockManager.newlyUnlockedStandardPages(settings, simulatedAfter)
+                        scope.launch { settingsStore.markPageCompleted(completedPageId) }
+                        when {
+                            newlyReadySpecial.isNotEmpty() -> {
+                                val sp = newlyReadySpecial.first()
+                                Toast.makeText(
+                                    context,
+                                    settings.language.primary(
+                                        "🧩 Đủ 3 mảnh! Về Trang chủ để ghép mở ${sp.titleVi}!",
+                                        "🧩 3/3 pieces ready! Assemble ${sp.titleEn} on Home!"
+                                    ),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                            newlyUnlockedStd.isNotEmpty() -> {
+                                Toast.makeText(
+                                    context,
+                                    settings.language.primary(
+                                        "🔓 Mở khóa thêm ${newlyUnlockedStd.size} tranh mới!",
+                                        "🔓 Unlocked ${newlyUnlockedStd.size} new page(s)!"
+                                    ),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    },
+                    onQuestWin = {
+                        scope.launch { settingsStore.recordQuestWin() }
+                    },
+                    onColorByNumberWin = {
+                        scope.launch { settingsStore.recordColorByNumberWin() }
+                    },
+                    onStickerUsed = {
+                        scope.launch { settingsStore.recordStickerUsed() }
                     },
                     onBack = {
                         currentScreen = if (screen.page.isFreeDraw) {
@@ -320,6 +519,17 @@ private fun BeTapToApp() {
                     onRequestDelete = { art ->
                         pendingGate = PendingGateAction(GateActionType.DELETE_ARTWORK, art)
                     },
+                    onSpeakArtworkTitle = { titleVi, titleEn ->
+                        soundManager.speak(titleVi, titleEn, settings.language)
+                    },
+                    onBack = { currentScreen = AppScreen.Home }
+                )
+            }
+
+            AppScreen.StickerAlbum -> {
+                StickerAlbumScreen(
+                    settings = settings,
+                    soundManager = soundManager,
                     onBack = { currentScreen = AppScreen.Home }
                 )
             }
@@ -333,8 +543,12 @@ private fun BeTapToApp() {
                     onSetSound = { en -> scope.launch { settingsStore.setSoundEnabled(en) } },
                     onSetVoice = { en -> scope.launch { settingsStore.setVoiceEnabled(en) } },
                     onSetSmartBumper = { en -> scope.launch { settingsStore.setSmartBumper(en) } },
+                    onSetUnlockAllPages = { en -> scope.launch { settingsStore.setUnlockAllPages(en) } },
                     onSetEyeRestMinutes = { m -> scope.launch { settingsStore.setEyeRestMinutes(m) } },
                     onPrintBlankPage = { p -> artworkStorage.printBlankLineArt(p, context) },
+                    onPrintColoringPack = { packTitle, packPages ->
+                        artworkStorage.printColoringPack(packTitle, packPages, settings.language, context)
+                    },
                     onDeleteAllData = {
                         scope.launch {
                             artworkStorage.deleteAllArtworks()
@@ -405,20 +619,31 @@ private fun BeTapToApp() {
 
                         GateActionType.EXPORT_ARTWORK -> {
                             action.artwork?.let { art ->
-                                scope.launch {
-                                    val ok = artworkStorage.exportToGallery(art)
-                                    val msg = if (ok) {
-                                        settings.language.primary(
-                                            "Đã lưu ảnh vào Thư viện (Pictures/BeTapTo)!",
-                                            "Saved to Photos (Pictures/BeTapTo)!"
-                                        )
-                                    } else {
-                                        settings.language.primary(
-                                            "Không thể xuất ảnh lúc này.",
-                                            "Could not export image."
-                                        )
+                                val needsLegacyWritePerm =
+                                    Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                                        ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.WRITE_EXTERNAL_STORAGE
+                                        ) != PackageManager.PERMISSION_GRANTED
+                                if (needsLegacyWritePerm) {
+                                    pendingPermissionExport = art
+                                    exportPermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                                } else {
+                                    scope.launch {
+                                        val ok = artworkStorage.exportToGallery(art)
+                                        val msg = if (ok) {
+                                            settings.language.primary(
+                                                "Đã lưu ảnh vào Thư viện (Pictures/BeTapTo)!",
+                                                "Saved to Photos (Pictures/BeTapTo)!"
+                                            )
+                                        } else {
+                                            settings.language.primary(
+                                                "Không thể xuất ảnh lúc này.",
+                                                "Could not export image."
+                                            )
+                                        }
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                     }
-                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }
@@ -433,6 +658,7 @@ private fun BeTapToApp() {
                             action.artwork?.let { art ->
                                 scope.launch {
                                     artworkStorage.deleteArtwork(art.id)
+                                    settingsStore.removeUserShowcasePost("user_${art.id}")
                                     savedArtworks = artworkStorage.loadAllArtworks()
                                     Toast.makeText(
                                         context,
@@ -444,15 +670,18 @@ private fun BeTapToApp() {
                         }
 
                         GateActionType.SHARE_EXTERNAL_ARTWORK -> {
-                            action.artwork?.let { art ->
-                                artworkStorage.shareImageFile(
-                                    art.thumbnailPath,
-                                    settings.language.primary(
-                                        "Tranh tô màu của bé: ${art.titleVi}",
-                                        "KidColor Artwork: ${art.titleEn}"
-                                    ),
-                                    context
+                            val art = action.artwork
+                            val path = art?.thumbnailPath ?: action.shareImagePath
+                            val title = if (art != null) {
+                                settings.language.primary(
+                                    "Tranh tô màu của bé: ${art.titleVi}",
+                                    "KidColor Artwork: ${art.titleEn}"
                                 )
+                            } else {
+                                action.shareTitle.orEmpty()
+                            }
+                            if (path != null) {
+                                artworkStorage.shareImageFile(path, title, context)
                             }
                         }
                     }
@@ -462,6 +691,9 @@ private fun BeTapToApp() {
         }
 
         if (showEyeRest && settings.eyeRestMinutes > 0) {
+            BackHandler(enabled = true) {
+                showEyeRest = false
+            }
             EyeRestOverlay(
                 language = settings.language,
                 minutesPlayed = settings.eyeRestMinutes,

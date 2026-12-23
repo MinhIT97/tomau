@@ -42,16 +42,31 @@ fun ParentalGateDialog(
 ) {
     var seed by remember { mutableIntStateOf(0) }
     val challenge = remember(seed) {
-        val a = Random.nextInt(4, 10)
-        val b = Random.nextInt(3, 10)
-        val answer = a + b
+        val useMultiply = seed % 2 == 1
+        val (prompt, answer) = if (useMultiply) {
+            val a = Random.nextInt(4, 10)
+            val b = Random.nextInt(3, 10)
+            "$a × $b = ?" to (a * b)
+        } else {
+            val a = Random.nextInt(12, 29)
+            val b = Random.nextInt(7, 19)
+            "$a + $b = ?" to (a + b)
+        }
         val choices = buildSet {
             add(answer)
+            var guard = 0
+            while (size < 4 && guard < 40) {
+                guard++
+                val delta = listOf(-4, -3, -2, -1, 1, 2, 3, 4, 10, -10).random()
+                val candidate = (answer + delta).coerceAtLeast(1)
+                add(candidate)
+            }
+            var fallback = answer + 1
             while (size < 4) {
-                add((answer + Random.nextInt(-5, 6)).coerceAtLeast(1))
+                add(fallback++)
             }
         }.shuffled()
-        Triple(a, b, answer to choices)
+        Triple(prompt, answer, choices)
     }
     var wrongHint by remember { mutableStateOf(false) }
 
@@ -77,21 +92,21 @@ fun ParentalGateDialog(
                 Text(
                     text = language.primary(
                         "Hãy nhờ ba mẹ giải phép tính nhỏ nhé:",
-                        "Ask a parent to solve this quick sum:"
+                        "Ask a parent to solve this quick math check:"
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(18.dp))
                 Text(
-                    text = "${challenge.first} + ${challenge.second} = ?",
+                    text = challenge.first,
                     fontSize = 36.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = KidColors.Sky
                 )
                 Spacer(modifier = Modifier.height(18.dp))
 
-                val options = challenge.third.second
+                val options = challenge.third
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -99,7 +114,7 @@ fun ParentalGateDialog(
                     options.take(2).forEach { opt ->
                         Button(
                             onClick = {
-                                if (opt == challenge.third.first) {
+                                if (opt == challenge.second) {
                                     onSuccess()
                                 } else {
                                     wrongHint = true
@@ -129,7 +144,7 @@ fun ParentalGateDialog(
                     options.drop(2).forEach { opt ->
                         Button(
                             onClick = {
-                                if (opt == challenge.third.first) {
+                                if (opt == challenge.second) {
                                     onSuccess()
                                 } else {
                                     wrongHint = true

@@ -2,13 +2,17 @@ package vn.tomau.kids.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,9 +48,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,6 +63,7 @@ import vn.tomau.kids.data.AppLanguage
 import vn.tomau.kids.data.AppSettings
 import vn.tomau.kids.data.ColoringPage
 import vn.tomau.kids.data.ColoringPagesRepository
+import vn.tomau.kids.data.PageCategory
 import vn.tomau.kids.data.SettingsStore
 import vn.tomau.kids.data.primary
 import vn.tomau.kids.ui.theme.KidColors
@@ -68,8 +77,10 @@ fun ParentCornerScreen(
     onSetSound: (Boolean) -> Unit,
     onSetVoice: (Boolean) -> Unit,
     onSetSmartBumper: (Boolean) -> Unit,
+    onSetUnlockAllPages: (Boolean) -> Unit = {},
     onSetEyeRestMinutes: (Int) -> Unit,
     onPrintBlankPage: (ColoringPage) -> Unit,
+    onPrintColoringPack: (String, List<ColoringPage>) -> Unit,
     onDeleteAllData: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -171,6 +182,14 @@ fun ParentCornerScreen(
                 checked = settings.smartBumperEnabled,
                 onCheckedChange = onSetSmartBumper
             )
+            ToggleRow(
+                label = lang.primary(
+                    "Mở khóa tất cả ${ColoringPagesRepository.pages.size} tranh (bỏ qua nhiệm vụ)",
+                    "Unlock All ${ColoringPagesRepository.pages.size} Pages (Skip Missions)"
+                ),
+                checked = settings.unlockAllPages,
+                onCheckedChange = onSetUnlockAllPages
+            )
         }
 
         // Eye-rest timer
@@ -187,38 +206,146 @@ fun ParentCornerScreen(
             }
         }
 
-        // Off-screen bridge: print blank coloring sheets
+        // Off-screen bridge: print any of the 24 blank coloring sheets with visual preview
         SectionCard(title = lang.primary("In tranh giấy cho bé tô ngoài đời", "Print Blank Coloring Sheets")) {
             Text(
                 text = lang.primary(
-                    "Giúp bé giảm thời gian nhìn màn hình bằng cách in trực tiếp mẫu tranh đen trắng:",
-                    "Reduce screen time by printing clean black-and-white sheets straight from the app:"
+                    "Giúp bé giảm thời gian nhìn màn hình bằng cách in trực tiếp mẫu tranh đen trắng (vuốt ngang để chọn đủ ${ColoringPagesRepository.pages.size} mẫu):",
+                    "Reduce screen time by printing clean black-and-white sheets straight from the app (scroll for all ${ColoringPagesRepository.pages.size}):"
                 ),
                 style = MaterialTheme.typography.bodyMedium
             )
             Spacer(modifier = Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ColoringPagesRepository.pages.take(3).forEach { p ->
-                    OutlinedButton(
-                        onClick = { onPrintBlankPage(p) },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = KidColors.Teal,
+                    modifier = Modifier.clickable {
+                        onPrintColoringPack(
+                            lang.primary("TronBo${ColoringPagesRepository.pages.size}Tranh", "All${ColoringPagesRepository.pages.size}Pages"),
+                            ColoringPagesRepository.pages
+                        )
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             Icons.Rounded.Print,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = KidColors.InkSlate
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = p.titleVi.substringAfterLast(' '),
+                            text = lang.primary(
+                                "In/PDF cả ${ColoringPagesRepository.pages.size} tranh",
+                                "Print / PDF All ${ColoringPagesRepository.pages.size}"
+                            ),
+                            color = Color.White,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = KidColors.InkSlate,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            fontWeight = FontWeight.ExtraBold
                         )
+                    }
+                }
+
+                listOf(
+                    PageCategory.ANIMALS,
+                    PageCategory.VIETNAM,
+                    PageCategory.VEHICLES,
+                    PageCategory.NATURE,
+                    PageCategory.LETTERS_NUMBERS
+                ).forEach { cat ->
+                    val catPages = ColoringPagesRepository.pages.filter { it.category == cat }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = KidColors.SoftYellow,
+                        modifier = Modifier.clickable {
+                            onPrintColoringPack(
+                                lang.primary(cat.labelVi, cat.labelEn),
+                                catPages
+                            )
+                        }
+                    ) {
+                        Text(
+                            text = "${lang.primary(cat.labelVi, cat.labelEn)} (${catPages.size})",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF6E4B0B),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ColoringPagesRepository.pages.forEach { p ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = KidColors.PaperCream,
+                        modifier = Modifier
+                            .width(104.dp)
+                            .border(1.5.dp, p.cardTintColor, RoundedCornerShape(16.dp))
+                            .clickable { onPrintBlankPage(p) }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (p.lineResId != 0) {
+                                    Image(
+                                        painter = painterResource(id = p.lineResId),
+                                        contentDescription = p.titleVi,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(4.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Print,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(13.dp),
+                                    tint = KidColors.InkSlate
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = lang.primary(p.titleVi, p.titleEn),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = KidColors.InkSlate,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -293,8 +420,8 @@ fun ParentCornerScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = lang.primary(
-                        "Hiện tại toàn bộ 12 bộ tranh, Phòng Pha Màu và chế độ Vẽ Tự Do đều miễn phí 100%. Trong tương lai, nếu bổ sung gói chủ đề nâng cao sẽ chỉ mở khóa tại Góc Phụ Huynh qua Google Play Billing.",
-                        "All 12 coloring pages, Color Lab, and Free Draw are 100% free right now. Any future optional themed packs will stay strictly behind this Parent Corner via Google Play Billing."
+                        "Hiện tại toàn bộ ${ColoringPagesRepository.pages.size} bộ tranh, Phòng Pha Màu và chế độ Vẽ Tự Do đều miễn phí 100%. Trong tương lai, nếu bổ sung gói chủ đề nâng cao sẽ chỉ mở khóa tại Góc Phụ Huynh qua Google Play Billing.",
+                        "All ${ColoringPagesRepository.pages.size} coloring pages, Color Lab, and Free Draw are 100% free right now. Any future optional themed packs will stay strictly behind this Parent Corner via Google Play Billing."
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = KidColors.InkSlate

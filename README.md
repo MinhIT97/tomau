@@ -17,11 +17,12 @@ c:\laragon\www\tomau\
 ## Tính năng chính trong bản MVP (`1.0.0`)
 
 - **Hai chế độ theo độ tuổi (2–8 tuổi):**
-  - **Bé Nhỏ (2–4 tuổi):** Nút màu lớn, 3 công cụ tối giản (Đổ màu, Bút sáp, Bút phát sáng), bật sẵn giữ nét không lem.
-  - **Khám Phá (5–8 tuổi):** 14 màu + màu tự pha, 7 công cụ (Đổ màu, Bút lông, Bút sáp, Màu nước, Phát sáng, Sticker, Tẩy), 3 cỡ nét vẽ, Undo/Redo.
+  - **Bé Nhỏ (2–4 tuổi):** Nút màu lớn, 3 công cụ tối giản (Đổ màu, Bút sáp, Bút phát sáng — hoặc Bút sáp, Phát sáng, Tẩy ở chế độ Vẽ tự do), bật sẵn giữ nét không lem.
+  - **Khám Phá (5–8 tuổi):** 19 màu mỹ thuật + màu tự pha, 7 công cụ (Đổ màu, Bút lông, Bút sáp, Màu nước, Phát sáng, Sticker, Tẩy), 3 cỡ nét vẽ, Undo/Redo.
 - **Song ngữ Anh – Việt:** Chuyển nhanh giữa `VI`, `EN`, `VI·EN`; chạm vào tranh/màu/bộ phận để nghe phát âm (Android `TextToSpeech` offline) và đọc kiến thức thú vị.
 - **Engine Hybrid (Vector Path + Offscreen Bitmap):** Đổ màu vùng tức thì không vỡ nét + vẽ cọ mượt mà có chế độ **Giữ nét thông minh (Smart Bumper)**.
-- **12 mẫu tranh khởi đầu + Vẽ tự do:** Động vật (Cá, Bướm, Mèo, Voi), **Văn hóa Việt Nam** (Nón lá & Hoa sen, Đèn ông sao Trung thu), Thiên nhiên (Nhà, Ô tô, Hoa hướng dương, Cầu vồng), Chữ & Số (`A – Quả Táo`, `1–2–3`).
+- **24 mẫu tranh phong phú + Vẽ tự do:** Động vật (Cá, Bướm, Mèo, Voi, Khủng long, Ngựa một sừng, Gấu trúc), **Văn hóa Việt Nam** (Nón lá & Hoa sen, Đèn ông sao, Bánh chưng Tết, Tháp Rùa Hồ Gươm), Xe & Vũ trụ (Ô tô, Tên lửa, Xe cứu hỏa, Máy xúc), Thiên nhiên & Cổ tích (Nhà, Hướng dương, Cầu vồng, Lâu đài, Bánh kem), Chữ & Số (`A`, `B`, `1–2–3`, Hình khối).
+- **Zoom 1×–4.5× & Mẫu màu gợi ý:** Hỗ trợ phóng to 2 ngón / nút bấm, nút kéo `✋` cho bé nhỏ và nút `Mẫu` xem gợi ý màu ngay khi tô.
 - **Phòng Pha Màu (Color Lab):** Trộn 2 giọt màu cơ bản, nghe đọc tên màu mới và lưu vào bảng màu vẽ.
 - **Hiệu ứng “Tranh sống dậy”:** Hoạt ảnh vui nhộn kèm pháo giấy chúc mừng khi hoàn thành.
 - **Phòng Tranh offline & Cầu nối rời màn hình:** Lưu cục bộ trong `filesDir`, hỗ trợ xuất PNG (`Pictures/BeTapTo`) và in tranh đen trắng qua **Cổng Phụ huynh** (khóa phép tính).

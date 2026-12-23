@@ -85,6 +85,7 @@ object ShowcaseRepository {
 
         val size = 380
         val rawLine = BitmapFactory.decodeResource(context.resources, page.lineResId)
+            ?: return@withContext null
         val lineBmp = Bitmap.createScaledBitmap(rawLine, size, size, true)
         if (rawLine != lineBmp) rawLine.recycle()
 
@@ -96,11 +97,12 @@ object ShowcaseRepository {
         val regionMap = IntArray(n)
         val queue = IntArray(n)
         var nextId = 0
-        val touchesBorder = BooleanArray(400)
+        val touchesBorder = ArrayList<Boolean>(512).apply { add(false) }
 
         for (start in 0 until n) {
             if (wall[start] || regionMap[start] != 0) continue
             nextId++
+            var hitsEdge = false
             var head = 0
             var tail = 0
             queue[tail++] = start
@@ -110,7 +112,7 @@ object ShowcaseRepository {
                 val x = curr % size
                 val y = curr / size
                 if (x == 0 || y == 0 || x == size - 1 || y == size - 1) {
-                    if (nextId < touchesBorder.size) touchesBorder[nextId] = true
+                    hitsEdge = true
                 }
                 if (x > 0 && !wall[curr - 1] && regionMap[curr - 1] == 0) {
                     regionMap[curr - 1] = nextId; queue[tail++] = curr - 1
@@ -125,6 +127,7 @@ object ShowcaseRepository {
                     regionMap[curr + size] = nextId; queue[tail++] = curr + size
                 }
             }
+            touchesBorder.add(hitsEdge)
         }
 
         val palette = when (style) {
@@ -163,7 +166,7 @@ object ShowcaseRepository {
                     py + 1 < size && regionMap[i + size] > 0 -> regionMap[i + size]
                     else -> 0
                 }
-                fillPixels[i] = if (neighbor > 0 && (neighbor >= touchesBorder.size || !touchesBorder[neighbor])) {
+                fillPixels[i] = if (neighbor > 0 && neighbor < touchesBorder.size && !touchesBorder[neighbor]) {
                     palette[(neighbor - 1) % palette.size]
                 } else {
                     AndroidColor.TRANSPARENT
