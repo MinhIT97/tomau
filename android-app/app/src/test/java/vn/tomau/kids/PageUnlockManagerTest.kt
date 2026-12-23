@@ -76,4 +76,21 @@ class PageUnlockManagerTest {
         assertTrue(PageUnlockManager.isUnlocked(ColoringPagesRepository.findById("castle"), parentBypass))
         assertTrue(PageUnlockManager.isUnlocked(ColoringPagesRepository.findById("number_ten"), parentBypass))
     }
+
+    @Test
+    fun milestoneAndRewardCountersMatchLibraryTotals() {
+        assertEquals(25, PageUnlockManager.milestonePages().size)
+        assertEquals(30, PageUnlockManager.totalRewardCount())
+        assertEquals(0, PageUnlockManager.unlockedRewardCount(AppSettings()))
+
+        assertTrue(PageUnlockManager.isMilestonePage("lion"))
+        assertFalse(PageUnlockManager.isMilestonePage("fish"))
+        assertFalse(PageUnlockManager.isMilestonePage("unicorn"))
+
+        val afterUnlock = AppSettings(
+            completedPageIds = setOf("fish"), // unlocks 3 step1 animals: lion, turtle, bunny
+            unlockedSpecialPageIds = setOf("unicorn")
+        )
+        assertEquals(4, PageUnlockManager.unlockedRewardCount(afterUnlock))
+    }
 }

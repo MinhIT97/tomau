@@ -71,6 +71,28 @@ object PageUnlockManager {
 
     fun isSpecialPage(pageId: String): Boolean = pageId in specialPageIds
 
+    fun isMilestonePage(pageId: String): Boolean = pageId in step1Ids || pageId in step2Ids
+
+    fun milestonePages(): List<ColoringPage> =
+        ColoringPagesRepository.pages.filter { isMilestonePage(it.id) }
+
+    fun rewardPages(): List<ColoringPage> =
+        ColoringPagesRepository.pages.filter { isSpecialPage(it.id) || isMilestonePage(it.id) }
+
+    fun unlockedRewardCount(settings: AppSettings): Int =
+        rewardPages().count { isUnlocked(it, settings) }
+
+    fun totalRewardCount(): Int =
+        rewardPages().size
+
+    val themeCategories: List<PageCategory> = listOf(
+        PageCategory.ANIMALS,
+        PageCategory.VIETNAM,
+        PageCategory.VEHICLES,
+        PageCategory.NATURE,
+        PageCategory.LETTERS_NUMBERS
+    )
+
     fun completedPagesInCategory(category: PageCategory, settings: AppSettings): List<ColoringPage> =
         ColoringPagesRepository.pages.filter { page ->
             page.category == category && settings.completedPageIds.contains(page.id)

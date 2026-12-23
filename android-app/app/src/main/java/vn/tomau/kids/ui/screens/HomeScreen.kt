@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Park
 import androidx.compose.material.icons.rounded.Pets
@@ -139,6 +140,8 @@ fun HomeScreen(
         settings.favoritePageIds,
         settings.completedPageIds,
         settings.unlockedSpecialPageIds,
+        settings.forceUnlockedPageIds,
+        settings.bonusPuzzlePieces,
         settings.unlockAllPages
     ) {
         val raw = when (selectedCategory) {
@@ -151,9 +154,13 @@ fun HomeScreen(
         }
         raw.sortedBy { page ->
             when (val status = PageUnlockManager.unlockStatus(page, settings)) {
-                is UnlockStatus.SpecialPuzzle -> if (status.readyToAssemble) 0 else 2
-                UnlockStatus.Unlocked -> 1
-                is UnlockStatus.NeedCategoryCompletions -> 3
+                is UnlockStatus.SpecialPuzzle -> if (status.readyToAssemble) 0 else 4
+                UnlockStatus.Unlocked -> when {
+                    PageUnlockManager.isSpecialPage(page.id) -> 1
+                    PageUnlockManager.isMilestonePage(page.id) -> 2
+                    else -> 3
+                }
+                is UnlockStatus.NeedCategoryCompletions -> 5
             }
         }
     }
@@ -443,7 +450,7 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = lang.primary("Sao Thưởng", "Star Album"),
+                            text = lang.primary("Thành Tích", "Showcase"),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = KidColors.InkSlate,
@@ -451,7 +458,7 @@ fun HomeScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "$totalStars ★ • ${PageUnlockManager.totalUnlockedCount(settings)}/${ColoringPagesRepository.pages.size} • ${settings.unlockedBadgeIds.size}/${AchievementsRepository.badges.size}",
+                            text = "$totalStars★ • ${PageUnlockManager.unlockedRewardCount(settings)}/${PageUnlockManager.totalRewardCount()} ${lang.primary("mở", "open")} • ${settings.unlockedBadgeIds.size}/${AchievementsRepository.badges.size}",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF7B5608),
@@ -691,12 +698,14 @@ fun HomeScreen(
                 items(filteredPages, key = { it.id }) { page ->
                     val status = PageUnlockManager.unlockStatus(page, settings)
                     val isSpecial = PageUnlockManager.isSpecialPage(page.id)
+                    val isMilestone = PageUnlockManager.isMilestonePage(page.id)
                     StorybookPageCard(
                         page = page,
                         savedArtwork = latestByPageId[page.id],
                         isFavorite = settings.favoritePageIds.contains(page.id),
                         isCompleted = settings.completedPageIds.contains(page.id),
                         isSpecial = isSpecial,
+                        isMilestone = isMilestone,
                         isToddler = isToddler,
                         unlockStatus = status,
                         language = lang,
@@ -942,6 +951,7 @@ private fun StorybookPageCard(
     isFavorite: Boolean,
     isCompleted: Boolean,
     isSpecial: Boolean,
+    isMilestone: Boolean,
     isToddler: Boolean,
     unlockStatus: UnlockStatus,
     language: AppLanguage,
@@ -964,17 +974,27 @@ private fun StorybookPageCard(
 
     val isLocked = unlockStatus != UnlockStatus.Unlocked
     val isReadySpecial = unlockStatus is UnlockStatus.SpecialPuzzle && unlockStatus.readyToAssemble
+    val isUnlockedSpecial = isSpecial && !isLocked
+    val isUnlockedMilestone = isMilestone && !isLocked
     val cardBorderColor = when {
-        isSpecial -> Color(0xFFFFC107)
+        isSpecial -> Color(0xFFFFB300)
+        isUnlockedMilestone -> Color(0xFF10B981)
         else -> page.cardTintColor
     }
+    val cardFillColor = when {
+        isLocked -> Color(0xFFFAF6EC)
+        isUnlockedSpecial -> Color(0xFFFFFCEF)
+        isUnlockedMilestone -> Color(0xFFF2FCF7)
+        else -> Color.White
+    }
     val lipBg = when {
-        isReadySpecial -> Color(0xFFFFB300)
+        isReadySpecial || isUnlockedSpecial -> Color(0xFFFFC107)
+        isUnlockedMilestone -> Color(0xFF6EE7B7)
         isLocked -> Color(0xFFD5CCB8)
         else -> page.accentColor.copy(alpha = 0.35f)
     }
 
-    // 3D storybook card with pastel frame & tactile bottom lip
+    // 3D storybook card with pastel/unlocked frame & tactile bottom lip
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -987,8 +1007,12 @@ private fun StorybookPageCard(
                 .fillMaxWidth()
                 .padding(bottom = 5.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(if (isLocked) Color(0xFFFAF6EC) else Color.White)
-                .border(if (isSpecial) 2.5.dp else 2.dp, cardBorderColor, RoundedCornerShape(24.dp))
+                .background(cardFillColor)
+                .border(
+                    width = if (isSpecial || isUnlockedMilestone) 2.5.dp else 2.dp,
+                    color = cardBorderColor,
+                    shape = RoundedCornerShape(24.dp)
+                )
                 .padding(if (isToddler) 8.dp else 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -1028,7 +1052,7 @@ private fun StorybookPageCard(
                 if (isSpecial) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFFFFB300),
+                        color = if (isUnlockedSpecial) Color(0xFFFF8F00) else Color(0xFFFFB300),
                         shadowElevation = 2.dp,
                         modifier = Modifier
                             .align(Alignment.TopStart)
@@ -1053,6 +1077,34 @@ private fun StorybookPageCard(
                             )
                         }
                     }
+                } else if (isUnlockedMilestone) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF059669),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LockOpen,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = language.primary("Đã mở", "Unlocked"),
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
                 } else if (isFavorite && !isLocked) {
                     Surface(
                         shape = CircleShape,
@@ -1069,6 +1121,27 @@ private fun StorybookPageCard(
                                 contentDescription = null,
                                 tint = KidColors.Coral,
                                 modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (isFavorite && (isUnlockedSpecial || isUnlockedMilestone)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.92f),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(6.dp)
+                            .size(26.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Favorite,
+                                contentDescription = null,
+                                tint = KidColors.Coral,
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                     }
@@ -1105,6 +1178,51 @@ private fun StorybookPageCard(
                                 fontWeight = FontWeight.ExtraBold
                             )
                         }
+                    }
+                } else if (isUnlockedSpecial) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF059669),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LockOpen,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = language.primary("Đã mở!", "Opened!"),
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                } else if (isUnlockedMilestone) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFFFF8F00),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                    ) {
+                        Text(
+                            text = language.primary("✨ Mới", "✨ New"),
+                            color = Color.White,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
                     }
                 }
 

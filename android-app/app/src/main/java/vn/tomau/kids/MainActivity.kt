@@ -529,7 +529,12 @@ private fun BeTapToApp() {
             AppScreen.StickerAlbum -> {
                 StickerAlbumScreen(
                     settings = settings,
+                    savedArtworks = savedArtworks,
                     soundManager = soundManager,
+                    onOpenUnlockedPage = { page ->
+                        soundManager.playClick()
+                        currentScreen = AppScreen.PageDetail(page)
+                    },
                     onBack = { currentScreen = AppScreen.Home }
                 )
             }
