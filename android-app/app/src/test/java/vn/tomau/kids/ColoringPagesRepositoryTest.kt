@@ -10,10 +10,10 @@ import vn.tomau.kids.data.PageCategory
 class ColoringPagesRepositoryTest {
 
     @Test
-    fun pagesRepositoryHas50UniqueValidBilingualPagesAcrossAll5Themes() {
+    fun pagesRepositoryHas73UniqueValidBilingualPagesAcrossAll7Themes() {
         val pages = ColoringPagesRepository.pages
-        assertEquals(50, pages.size)
-        assertEquals(50, pages.map { it.id }.toSet().size)
+        assertEquals(73, pages.size)
+        assertEquals(73, pages.map { it.id }.toSet().size)
 
         assertTrue(pages.all {
             !it.isFreeDraw &&
@@ -24,7 +24,9 @@ class ColoringPagesRepositoryTest {
         })
 
         assertEquals(12, pages.count { it.category == PageCategory.ANIMALS })
-        assertEquals(8, pages.count { it.category == PageCategory.VIETNAM })
+        assertEquals(13, pages.count { it.category == PageCategory.VIETNAM })
+        assertEquals(12, pages.count { it.category == PageCategory.ZODIAC })
+        assertEquals(6, pages.count { it.category == PageCategory.TET_DONG_HO })
         assertEquals(8, pages.count { it.category == PageCategory.VEHICLES })
         assertEquals(10, pages.count { it.category == PageCategory.NATURE })
         assertEquals(12, pages.count { it.category == PageCategory.LETTERS_NUMBERS })

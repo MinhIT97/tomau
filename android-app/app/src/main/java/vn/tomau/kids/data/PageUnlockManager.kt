@@ -1,5 +1,7 @@
 package vn.tomau.kids.data
 
+import java.time.LocalDate
+
 data class UnlockRule(
     val requiredCategoryCount: Int = 0,
     val isSpecialPuzzle: Boolean = false
@@ -20,6 +22,15 @@ sealed class UnlockStatus {
         val category: PageCategory,
         val readyToAssemble: Boolean
     ) : UnlockStatus()
+
+    data class SeasonalEventClosed(
+        val window: TetEventWindow
+    ) : UnlockStatus()
+
+    data class TetQuestLocked(
+        val window: TetEventWindow,
+        val requirements: List<TetQuestRequirement>
+    ) : UnlockStatus()
 }
 
 /**
@@ -31,8 +42,10 @@ object PageUnlockManager {
     private val step1Ids = setOf(
         // Animals (3)
         "lion", "turtle", "bunny",
-        // Vietnam (1)
-        "one_pillar",
+        // Vietnam (3)
+        "one_pillar", "vn_trong_dong", "vn_to_quoc_viet_nam",
+        // Zodiac (4)
+        "zodiac_ty_ran", "zodiac_ngo", "zodiac_mui", "zodiac_than",
         // Vehicles (2)
         "airplane", "train",
         // Nature (3)
@@ -44,8 +57,10 @@ object PageUnlockManager {
     private val step2Ids = setOf(
         // Animals (4)
         "dinosaur", "panda", "penguin", "whale",
-        // Vietnam (2)
-        "cyclo", "tet_peach",
+        // Vietnam (3)
+        "cyclo", "tet_peach", "vn_thanh_giong",
+        // Zodiac (3)
+        "zodiac_dau", "zodiac_tuat", "zodiac_hoi",
         // Vehicles (1)
         "sailboat",
         // Nature (2)
@@ -57,6 +72,7 @@ object PageUnlockManager {
     val specialPageIds: Set<String> = setOf(
         "unicorn",     // Animals Special
         "lion_dance",  // Vietnam Special
+        "zodiac_thin", // 12 Con Giáp Special (Rồng Vàng)
         "submarine",   // Vehicles Special
         "castle",      // Nature Special
         "number_ten"   // Letters & Numbers Special
@@ -88,6 +104,7 @@ object PageUnlockManager {
     val themeCategories: List<PageCategory> = listOf(
         PageCategory.ANIMALS,
         PageCategory.VIETNAM,
+        PageCategory.ZODIAC,
         PageCategory.VEHICLES,
         PageCategory.NATURE,
         PageCategory.LETTERS_NUMBERS
@@ -104,8 +121,30 @@ object PageUnlockManager {
         return completed + bonus
     }
 
-    fun unlockStatus(page: ColoringPage, settings: AppSettings): UnlockStatus {
-        if (page.isFreeDraw || settings.unlockAllPages) return UnlockStatus.Unlocked
+    fun unlockStatus(
+        page: ColoringPage,
+        settings: AppSettings,
+        today: LocalDate = LocalDate.now()
+    ): UnlockStatus {
+        if (page.isFreeDraw) return UnlockStatus.Unlocked
+
+        if (TetEventManager.isTetEventPage(page.id) || page.category == PageCategory.TET_DONG_HO) {
+            val window = TetEventManager.eventWindow(today, settings.previewTetEvent)
+            if (!window.isOpen) {
+                return UnlockStatus.SeasonalEventClosed(window)
+            }
+            if (settings.unlockAllPages) {
+                return UnlockStatus.Unlocked
+            }
+            val reqs = TetEventManager.requirementsFor(page.id, settings)
+            return if (reqs.all { it.isDone }) {
+                UnlockStatus.Unlocked
+            } else {
+                UnlockStatus.TetQuestLocked(window, reqs)
+            }
+        }
+
+        if (settings.unlockAllPages) return UnlockStatus.Unlocked
         val rule = ruleFor(page.id)
         if (rule.requiredCategoryCount <= 0) return UnlockStatus.Unlocked
 
@@ -138,22 +177,37 @@ object PageUnlockManager {
         }
     }
 
-    fun isUnlocked(page: ColoringPage, settings: AppSettings): Boolean =
-        unlockStatus(page, settings) == UnlockStatus.Unlocked
+    fun isUnlocked(
+        page: ColoringPage,
+        settings: AppSettings,
+        today: LocalDate = LocalDate.now()
+    ): Boolean = unlockStatus(page, settings, today) == UnlockStatus.Unlocked
 
     fun specialPages(): List<ColoringPage> =
         ColoringPagesRepository.pages.filter { isSpecialPage(it.id) }
 
-    fun suggestedPageToUnlock(category: PageCategory, settings: AppSettings): ColoringPage? {
-        val unlockedInCat = ColoringPagesRepository.pages.filter {
-            it.category == category && isUnlocked(it, settings)
+    fun suggestedPageToUnlock(
+        category: PageCategory,
+        settings: AppSettings,
+        today: LocalDate = LocalDate.now()
+    ): ColoringPage? {
+        val pool = if (category == PageCategory.TET_DONG_HO) {
+            ColoringPagesRepository.pages.filter {
+                (it.category == PageCategory.TET_DONG_HO || it.category == PageCategory.VIETNAM) &&
+                    isUnlocked(it, settings, today)
+            }.ifEmpty {
+                ColoringPagesRepository.pages.filter { isUnlocked(it, settings, today) }
+            }
+        } else {
+            ColoringPagesRepository.pages.filter {
+                it.category == category && isUnlocked(it, settings, today)
+            }
         }
-        return unlockedInCat.firstOrNull { !settings.completedPageIds.contains(it.id) }
-            ?: unlockedInCat.firstOrNull()
+        return pool.firstOrNull { !settings.completedPageIds.contains(it.id) } ?: pool.firstOrNull()
     }
 
-    fun totalUnlockedCount(settings: AppSettings): Int =
-        ColoringPagesRepository.pages.count { isUnlocked(it, settings) }
+    fun totalUnlockedCount(settings: AppSettings, today: LocalDate = LocalDate.now()): Int =
+        ColoringPagesRepository.pages.count { isUnlocked(it, settings, today) }
 
     fun newlyUnlockedSpecialReadyPages(before: AppSettings, after: AppSettings): List<ColoringPage> {
         return specialPages().filter { sp ->

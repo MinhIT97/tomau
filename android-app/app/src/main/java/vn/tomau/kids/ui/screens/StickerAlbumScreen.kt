@@ -560,6 +560,8 @@ private fun ThemeProgressTrackerCard(
                 val catEmoji = when (category) {
                     PageCategory.ANIMALS -> "🐾"
                     PageCategory.VIETNAM -> "🇻🇳"
+                    PageCategory.ZODIAC -> "🐉"
+                    PageCategory.TET_DONG_HO -> "🏮"
                     PageCategory.VEHICLES -> "🚀"
                     PageCategory.NATURE -> "🌻"
                     PageCategory.LETTERS_NUMBERS -> "🔤"
@@ -568,6 +570,8 @@ private fun ThemeProgressTrackerCard(
                 val barColor = when (category) {
                     PageCategory.ANIMALS -> Color(0xFFFB7185)
                     PageCategory.VIETNAM -> Color(0xFFF59E0B)
+                    PageCategory.ZODIAC -> Color(0xFFEC4899)
+                    PageCategory.TET_DONG_HO -> Color(0xFFE53935)
                     PageCategory.VEHICLES -> Color(0xFF3B82F6)
                     PageCategory.NATURE -> Color(0xFF10B981)
                     PageCategory.LETTERS_NUMBERS -> Color(0xFF8B5CF6)

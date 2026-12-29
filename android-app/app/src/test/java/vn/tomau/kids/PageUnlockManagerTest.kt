@@ -13,15 +13,21 @@ import vn.tomau.kids.data.UnlockStatus
 class PageUnlockManagerTest {
 
     @Test
-    fun freshStartUnlocksExactly20StarterPagesAcross5Themes() {
+    fun freshStartUnlocksStarterPagesAcrossThemes() {
         val fresh = AppSettings()
-        assertEquals(20, PageUnlockManager.totalUnlockedCount(fresh))
-        assertEquals(5, PageUnlockManager.specialPages().size)
+        assertEquals(26, PageUnlockManager.totalUnlockedCount(fresh))
+        assertEquals(6, PageUnlockManager.specialPages().size)
 
-        // All 5 themes have 4 unlocked starter pages each
+        // Core themes have 4 starter pages each; Vietnam has 6 (includes Bánh Chưng Bánh Giầy + Cờ Tổ Quốc)
+        assertEquals(
+            6,
+            ColoringPagesRepository.pages.count {
+                it.category == PageCategory.VIETNAM && PageUnlockManager.isUnlocked(it, fresh)
+            }
+        )
         listOf(
             PageCategory.ANIMALS,
-            PageCategory.VIETNAM,
+            PageCategory.ZODIAC,
             PageCategory.VEHICLES,
             PageCategory.NATURE,
             PageCategory.LETTERS_NUMBERS
@@ -32,12 +38,16 @@ class PageUnlockManagerTest {
             assertEquals(4, unlocked, "Category $cat should have 4 starter pages")
         }
 
-        // Special masterpiece starts locked with 0/3 pieces
+        // Special masterpieces start locked with 0/3 pieces
         val unicorn = ColoringPagesRepository.findById("unicorn")
-        val status = PageUnlockManager.unlockStatus(unicorn, fresh)
         assertEquals(
             UnlockStatus.SpecialPuzzle(3, 0, PageCategory.ANIMALS, readyToAssemble = false),
-            status
+            PageUnlockManager.unlockStatus(unicorn, fresh)
+        )
+        val thinDragon = ColoringPagesRepository.findById("zodiac_thin")
+        assertEquals(
+            UnlockStatus.SpecialPuzzle(3, 0, PageCategory.ZODIAC, readyToAssemble = false),
+            PageUnlockManager.unlockStatus(thinDragon, fresh)
         )
     }
 
@@ -70,22 +80,30 @@ class PageUnlockManagerTest {
     }
 
     @Test
-    fun parentUnlockAllBypassUnlocksAll50PagesImmediately() {
+    fun parentUnlockAllBypassUnlocksPermanentPagesAndTetWhenOpen() {
+        val offSeason = java.time.LocalDate.of(2026, 12, 29)
         val parentBypass = AppSettings(unlockAllPages = true)
-        assertEquals(50, PageUnlockManager.totalUnlockedCount(parentBypass))
-        assertTrue(PageUnlockManager.isUnlocked(ColoringPagesRepository.findById("castle"), parentBypass))
-        assertTrue(PageUnlockManager.isUnlocked(ColoringPagesRepository.findById("number_ten"), parentBypass))
+        assertEquals(67, PageUnlockManager.totalUnlockedCount(parentBypass, offSeason))
+        assertTrue(PageUnlockManager.isUnlocked(ColoringPagesRepository.findById("castle"), parentBypass, offSeason))
+        assertTrue(PageUnlockManager.isUnlocked(ColoringPagesRepository.findById("zodiac_thin"), parentBypass, offSeason))
+        assertTrue(PageUnlockManager.isUnlocked(ColoringPagesRepository.findById("banh_chung_giay"), parentBypass, offSeason))
+        assertTrue(PageUnlockManager.isUnlocked(ColoringPagesRepository.findById("vn_thanh_giong"), parentBypass, offSeason))
+
+        val inSeason = java.time.LocalDate.of(2027, 1, 30)
+        assertEquals(73, PageUnlockManager.totalUnlockedCount(parentBypass, inSeason))
     }
 
     @Test
     fun milestoneAndRewardCountersMatchLibraryTotals() {
-        assertEquals(25, PageUnlockManager.milestonePages().size)
-        assertEquals(30, PageUnlockManager.totalRewardCount())
+        assertEquals(35, PageUnlockManager.milestonePages().size)
+        assertEquals(41, PageUnlockManager.totalRewardCount())
         assertEquals(0, PageUnlockManager.unlockedRewardCount(AppSettings()))
 
         assertTrue(PageUnlockManager.isMilestonePage("lion"))
+        assertTrue(PageUnlockManager.isMilestonePage("zodiac_ngo"))
         assertFalse(PageUnlockManager.isMilestonePage("fish"))
         assertFalse(PageUnlockManager.isMilestonePage("unicorn"))
+        assertFalse(PageUnlockManager.isMilestonePage("zodiac_thin"))
 
         val afterUnlock = AppSettings(
             completedPageIds = setOf("fish"), // unlocks 3 step1 animals: lion, turtle, bunny

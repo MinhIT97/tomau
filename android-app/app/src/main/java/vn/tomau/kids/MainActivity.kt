@@ -46,6 +46,7 @@ import vn.tomau.kids.data.SavedArtwork
 import vn.tomau.kids.data.SettingsStore
 import vn.tomau.kids.data.ShowcaseEntry
 import vn.tomau.kids.data.SoundManager
+import vn.tomau.kids.data.VoiceStyle
 import vn.tomau.kids.data.primary
 import vn.tomau.kids.ui.components.EyeRestOverlay
 import vn.tomau.kids.ui.components.ParentalGateDialog
@@ -161,9 +162,20 @@ private fun BeTapToApp() {
         }
     }
 
-    LaunchedEffect(settings.soundEnabled, settings.voiceEnabled) {
+    LaunchedEffect(
+        settings.soundEnabled,
+        settings.voiceEnabled,
+        settings.voiceStyle,
+        settings.preferredViVoiceName,
+        settings.preferredEnVoiceName
+    ) {
         soundManager.soundEnabled = settings.soundEnabled
         soundManager.voiceEnabled = settings.voiceEnabled
+        soundManager.applyVoicePreferences(
+            style = settings.voiceStyle,
+            viVoiceName = settings.preferredViVoiceName,
+            enVoiceName = settings.preferredEnVoiceName
+        )
     }
 
     LaunchedEffect(settings.activeProfileId) {
@@ -543,12 +555,17 @@ private fun BeTapToApp() {
                 ParentCornerScreen(
                     settings = settings,
                     savedCount = savedArtworks.size,
+                    soundManager = soundManager,
                     onSetAgeMode = { mode -> scope.launch { settingsStore.setAgeMode(mode) } },
                     onSetLanguage = { lang -> scope.launch { settingsStore.setLanguage(lang) } },
                     onSetSound = { en -> scope.launch { settingsStore.setSoundEnabled(en) } },
                     onSetVoice = { en -> scope.launch { settingsStore.setVoiceEnabled(en) } },
+                    onSetVoiceStyle = { style -> scope.launch { settingsStore.setVoiceStyle(style) } },
+                    onSetPreferredViVoice = { v -> scope.launch { settingsStore.setPreferredViVoice(v) } },
+                    onSetPreferredEnVoice = { v -> scope.launch { settingsStore.setPreferredEnVoice(v) } },
                     onSetSmartBumper = { en -> scope.launch { settingsStore.setSmartBumper(en) } },
                     onSetUnlockAllPages = { en -> scope.launch { settingsStore.setUnlockAllPages(en) } },
+                    onSetPreviewTetEvent = { en -> scope.launch { settingsStore.setPreviewTetEvent(en) } },
                     onSetEyeRestMinutes = { m -> scope.launch { settingsStore.setEyeRestMinutes(m) } },
                     onPrintBlankPage = { p -> artworkStorage.printBlankLineArt(p, context) },
                     onPrintColoringPack = { packTitle, packPages ->

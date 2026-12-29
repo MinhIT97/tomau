@@ -143,7 +143,11 @@ object AchievementsRepository {
         }
         return when (badge.id) {
             "first_art", "page_5", "page_12" -> settings.completedPageIds.size
-            "vietnam_lover" -> completedPages.count { it.category == PageCategory.VIETNAM }
+            "vietnam_lover" -> completedPages.count {
+                it.category == PageCategory.VIETNAM ||
+                    it.category == PageCategory.TET_DONG_HO ||
+                    it.category == PageCategory.ZODIAC
+            }
             "animal_friend" -> completedPages.count { it.category == PageCategory.ANIMALS }
             "space_driver" -> completedPages.count { it.category == PageCategory.VEHICLES }
             "nature_explorer" -> completedPages.count { it.category == PageCategory.NATURE }

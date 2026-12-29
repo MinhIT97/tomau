@@ -132,4 +132,39 @@ class RegionAnalyzerTest {
         assertEquals(100, donePct)
         assertEquals(setOf(innerId), doneColored)
     }
+
+    @Test
+    fun analyzeLineArt_handlesFull800x800GridWithinFastBudget() {
+        val w = 800
+        val h = 800
+        val pixels = IntArray(w * h) { transparentPixel() }
+
+        // Build a 5x5 grid of 25 enclosed boxes across 800x800 canvas
+        val step = 120
+        for (row in 0 until 5) {
+            for (col in 0 until 5) {
+                val x0 = 100 + col * step
+                val y0 = 100 + row * step
+                val x1 = x0 + 90
+                val y1 = y0 + 90
+                for (x in x0..x1) {
+                    pixels[y0 * w + x] = wallPixel()
+                    pixels[y1 * w + x] = wallPixel()
+                }
+                for (y in y0..y1) {
+                    pixels[y * w + x0] = wallPixel()
+                    pixels[y * w + x1] = wallPixel()
+                }
+            }
+        }
+
+        val startNs = System.nanoTime()
+        val (map, infos) = RegionAnalyzer.analyzeLineArt(pixels, w, h)
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+
+        val interior = RegionAnalyzer.selectInteriorRegions(infos).filter { it.pixelCount >= 200 }
+        assertEquals(25, interior.size)
+        assertEquals(w * h, map.size)
+        assertTrue(elapsedMs < 2000L, "800x800 segmentation took ${elapsedMs}ms")
+    }
 }

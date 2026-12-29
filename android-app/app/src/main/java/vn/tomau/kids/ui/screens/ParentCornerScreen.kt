@@ -2,6 +2,7 @@ package vn.tomau.kids.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.speech.tts.TextToSpeech
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Print
@@ -58,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import vn.tomau.kids.BuildConfig
 import vn.tomau.kids.data.AgeMode
 import vn.tomau.kids.data.AppLanguage
 import vn.tomau.kids.data.AppSettings
@@ -65,19 +68,28 @@ import vn.tomau.kids.data.ColoringPage
 import vn.tomau.kids.data.ColoringPagesRepository
 import vn.tomau.kids.data.PageCategory
 import vn.tomau.kids.data.SettingsStore
+import vn.tomau.kids.data.SoundManager
+import vn.tomau.kids.data.TetEventManager
+import vn.tomau.kids.data.VoiceStyle
 import vn.tomau.kids.data.primary
 import vn.tomau.kids.ui.theme.KidColors
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun ParentCornerScreen(
     settings: AppSettings,
     savedCount: Int,
+    soundManager: SoundManager,
     onSetAgeMode: (AgeMode) -> Unit,
     onSetLanguage: (AppLanguage) -> Unit,
     onSetSound: (Boolean) -> Unit,
     onSetVoice: (Boolean) -> Unit,
+    onSetVoiceStyle: (VoiceStyle) -> Unit = {},
+    onSetPreferredViVoice: (String) -> Unit = {},
+    onSetPreferredEnVoice: (String) -> Unit = {},
     onSetSmartBumper: (Boolean) -> Unit,
     onSetUnlockAllPages: (Boolean) -> Unit = {},
+    onSetPreviewTetEvent: (Boolean) -> Unit = {},
     onSetEyeRestMinutes: (Int) -> Unit,
     onPrintBlankPage: (ColoringPage) -> Unit,
     onPrintColoringPack: (String, List<ColoringPage>) -> Unit,
@@ -115,8 +127,8 @@ fun ParentCornerScreen(
                 )
                 Text(
                     text = lang.primary(
-                        "Phiên bản 1.0 · Miễn phí & Không quảng cáo",
-                        "Version 1.0 · Free & Ad-Free"
+                        "Phiên bản ${BuildConfig.VERSION_NAME} · Miễn phí & Không quảng cáo",
+                        "Version ${BuildConfig.VERSION_NAME} · Free & Ad-Free"
                     ),
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -141,8 +153,8 @@ fun ParentCornerScreen(
             }
         }
 
-        // Language mode card
-        SectionCard(title = lang.primary("Ngôn ngữ hiển thị & phát âm", "Language & Voice")) {
+        // Language mode & Natural Voice card
+        SectionCard(title = lang.primary("Ngôn ngữ & Giọng đọc tự nhiên", "Language & Natural Voice")) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ChoicePill(
                     text = "Tiếng Việt",
@@ -162,6 +174,152 @@ fun ParentCornerScreen(
                     onClick = { onSetLanguage(AppLanguage.BILINGUAL) },
                     modifier = Modifier.weight(1f)
                 )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = lang.primary("Nhịp & sắc thái giọng đọc:", "Voice Style & Pacing:"),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = KidColors.MutedInk
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VoiceStyle.entries.forEach { style ->
+                    ChoicePill(
+                        text = lang.primary(style.labelVi, style.labelEn),
+                        active = settings.voiceStyle == style,
+                        onClick = { onSetVoiceStyle(style) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            val viVoices = remember { soundManager.availableVoicesFor(isVietnamese = true) }
+            val enVoices = remember { soundManager.availableVoicesFor(isVietnamese = false) }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = lang.primary(
+                    "Giọng Việt đang dùng: ${soundManager.activeVoiceSummary(true, lang, settings.preferredViVoiceName)} · Giọng Anh: ${soundManager.activeVoiceSummary(false, lang, settings.preferredEnVoiceName)}",
+                    "Active VI voice: ${soundManager.activeVoiceSummary(true, lang, settings.preferredViVoiceName)} · EN: ${soundManager.activeVoiceSummary(false, lang, settings.preferredEnVoiceName)}"
+                ),
+                fontSize = 11.sp,
+                color = KidColors.MutedInk
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = KidColors.Teal,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            soundManager.speak(
+                                "Xin chào bé! Hôm nay chúng mình cùng tô bức tranh thật đẹp nhé!",
+                                "Hello little artist! Let's color a beautiful picture together!",
+                                settings.language
+                            )
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = lang.primary("Nghe thử giọng", "Test Voice"),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                if (viVoices.size > 1) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = KidColors.SoftYellow,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                val idx = viVoices.indexOfFirst { it.name == settings.preferredViVoiceName }
+                                val next = viVoices[(idx + 1) % viVoices.size]
+                                onSetPreferredViVoice(next.name)
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = lang.primary("Đổi giọng Việt (${viVoices.size})", "Switch VI (${viVoices.size})"),
+                                color = Color(0xFF6E4B0B),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                if (enVoices.size > 1) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = KidColors.SoftLavender,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                val idx = enVoices.indexOfFirst { it.name == settings.preferredEnVoiceName }
+                                val next = enVoices[(idx + 1) % enVoices.size]
+                                onSetPreferredEnVoice(next.name)
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = lang.primary("Đổi giọng Anh (${enVoices.size})", "Switch EN (${enVoices.size})"),
+                                color = KidColors.Grape,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!soundManager.hasHighQualityViVoice() || !soundManager.isUsingGoogleTts()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = {
+                        val installIntent = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
+                        val settingsIntent = Intent("com.android.settings.TTS_SETTINGS")
+                        runCatching { context.startActivity(settingsIntent) }
+                            .onFailure { runCatching { context.startActivity(installIntent) } }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = lang.primary(
+                            "Mở cài đặt Giọng đọc Google HD trên điện thoại",
+                            "Open Device TTS Settings for HD Voices"
+                        ),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
 
@@ -189,6 +347,18 @@ fun ParentCornerScreen(
                 ),
                 checked = settings.unlockAllPages,
                 onCheckedChange = onSetUnlockAllPages
+            )
+            val tetWindow = remember(settings.previewTetEvent) {
+                TetEventManager.eventWindow(previewOverride = settings.previewTetEvent)
+            }
+            val tetDateFmt = remember { DateTimeFormatter.ofPattern("dd/MM/yyyy") }
+            ToggleRow(
+                label = lang.primary(
+                    "Xem thử Sự kiện Tết & Đông Hồ (Mở lịch ${tetWindow.openStartDate.format(tetDateFmt)} – ${tetWindow.openEndInclusive.format(tetDateFmt)})",
+                    "Preview Tet & Dong Ho Event (Window ${tetWindow.openStartDate.format(tetDateFmt)} – ${tetWindow.openEndInclusive.format(tetDateFmt)})"
+                ),
+                checked = settings.previewTetEvent,
+                onCheckedChange = onSetPreviewTetEvent
             )
         }
 
@@ -258,6 +428,8 @@ fun ParentCornerScreen(
                 listOf(
                     PageCategory.ANIMALS,
                     PageCategory.VIETNAM,
+                    PageCategory.ZODIAC,
+                    PageCategory.TET_DONG_HO,
                     PageCategory.VEHICLES,
                     PageCategory.NATURE,
                     PageCategory.LETTERS_NUMBERS

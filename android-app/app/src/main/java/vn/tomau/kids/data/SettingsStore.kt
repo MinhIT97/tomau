@@ -24,7 +24,11 @@ class SettingsStore(private val context: Context) {
         val LANGUAGE = stringPreferencesKey("language")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val VOICE_ENABLED = booleanPreferencesKey("voice_enabled")
+        val VOICE_STYLE = stringPreferencesKey("voice_style")
+        val PREFERRED_VI_VOICE = stringPreferencesKey("preferred_vi_voice")
+        val PREFERRED_EN_VOICE = stringPreferencesKey("preferred_en_voice")
         val EYE_REST_MIN = intPreferencesKey("eye_rest_minutes")
+        val PREVIEW_TET_EVENT = booleanPreferencesKey("preview_tet_event")
     }
 
     private fun pk(profileId: String, name: String): String =
@@ -46,6 +50,10 @@ class SettingsStore(private val context: Context) {
             runCatching { AppLanguage.valueOf(it) }.getOrNull()
         } ?: AppLanguage.BILINGUAL
 
+        val voiceStyle = prefs[GlobalKeys.VOICE_STYLE]?.let {
+            runCatching { VoiceStyle.valueOf(it) }.getOrNull()
+        } ?: VoiceStyle.NATURAL
+
         val colorTheme = prefs[sKey(pid, "selected_color_theme")]?.let {
             runCatching { ColorThemePack.valueOf(it) }.getOrNull()
         } ?: ColorThemePack.CLASSIC
@@ -60,6 +68,9 @@ class SettingsStore(private val context: Context) {
             language = language,
             soundEnabled = prefs[GlobalKeys.SOUND_ENABLED] ?: true,
             voiceEnabled = prefs[GlobalKeys.VOICE_ENABLED] ?: true,
+            voiceStyle = voiceStyle,
+            preferredViVoiceName = prefs[GlobalKeys.PREFERRED_VI_VOICE] ?: "",
+            preferredEnVoiceName = prefs[GlobalKeys.PREFERRED_EN_VOICE] ?: "",
             smartBumperEnabled = prefs[bKey(pid, "smart_bumper")] ?: true,
             eyeRestMinutes = prefs[GlobalKeys.EYE_REST_MIN] ?: 20,
             customMixedColors = decodeCustomColors(prefs[sKey(pid, "custom_colors_json")]),
@@ -75,6 +86,7 @@ class SettingsStore(private val context: Context) {
             stickerUsedCount = prefs[iKey(pid, "sticker_count")] ?: 0,
             unlockedSpecialPageIds = prefs[ssKey(pid, "unlocked_special_pages")] ?: emptySet(),
             unlockAllPages = prefs[bKey(pid, "unlock_all_pages")] ?: false,
+            previewTetEvent = prefs[GlobalKeys.PREVIEW_TET_EVENT] ?: false,
             starKeys = prefs[iKey(pid, "star_keys")] ?: 0,
             bonusPuzzlePieces = decodeIntMap(prefs[sKey(pid, "bonus_puzzle_pieces_json")]),
             forceUnlockedPageIds = prefs[ssKey(pid, "force_unlocked_pages")] ?: emptySet(),
@@ -117,6 +129,18 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[GlobalKeys.VOICE_ENABLED] = enabled }
     }
 
+    suspend fun setVoiceStyle(style: VoiceStyle) {
+        context.dataStore.edit { it[GlobalKeys.VOICE_STYLE] = style.name }
+    }
+
+    suspend fun setPreferredViVoice(voiceName: String) {
+        context.dataStore.edit { it[GlobalKeys.PREFERRED_VI_VOICE] = voiceName }
+    }
+
+    suspend fun setPreferredEnVoice(voiceName: String) {
+        context.dataStore.edit { it[GlobalKeys.PREFERRED_EN_VOICE] = voiceName }
+    }
+
     suspend fun setSmartBumper(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             val pid = activePid(prefs)
@@ -126,6 +150,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setEyeRestMinutes(minutes: Int) {
         context.dataStore.edit { it[GlobalKeys.EYE_REST_MIN] = minutes }
+    }
+
+    suspend fun setPreviewTetEvent(enabled: Boolean) {
+        context.dataStore.edit { it[GlobalKeys.PREVIEW_TET_EVENT] = enabled }
     }
 
     suspend fun setColorTheme(theme: ColorThemePack) {
@@ -367,6 +395,10 @@ class SettingsStore(private val context: Context) {
             "selected_color_theme", "selected_frame", "unlock_all_pages"
         )
         context.dataStore.edit { prefs ->
+            prefs.remove(GlobalKeys.PREVIEW_TET_EVENT)
+            prefs.remove(GlobalKeys.VOICE_STYLE)
+            prefs.remove(GlobalKeys.PREFERRED_VI_VOICE)
+            prefs.remove(GlobalKeys.PREFERRED_EN_VOICE)
             KidProfile.entries.forEach { profile ->
                 val pid = profile.id
                 suffixes.forEach { suffix ->

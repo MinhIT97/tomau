@@ -35,6 +35,8 @@ import androidx.compose.material.icons.rounded.Abc
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChildCare
 import androidx.compose.material.icons.rounded.Collections
@@ -93,6 +95,7 @@ import vn.tomau.kids.data.KidProfile
 import vn.tomau.kids.data.PageCategory
 import vn.tomau.kids.data.PageUnlockManager
 import vn.tomau.kids.data.SavedArtwork
+import vn.tomau.kids.data.TetEventManager
 import vn.tomau.kids.data.UnlockStatus
 import vn.tomau.kids.data.pick
 import vn.tomau.kids.data.primary
@@ -101,7 +104,9 @@ import vn.tomau.kids.ui.components.DailyQuestDialog
 import vn.tomau.kids.ui.components.MissionLockedDialog
 import vn.tomau.kids.ui.components.ProfileSwitcherDialog
 import vn.tomau.kids.ui.components.SpecialPuzzleDialog
+import vn.tomau.kids.ui.components.TetEventDialog
 import vn.tomau.kids.ui.theme.KidColors
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun HomeScreen(
@@ -128,9 +133,13 @@ fun HomeScreen(
     var selectedCategory by remember { mutableStateOf(PageCategory.ALL) }
     var specialPuzzleDialogPage by remember { mutableStateOf<ColoringPage?>(null) }
     var missionLockedDialogPage by remember { mutableStateOf<ColoringPage?>(null) }
+    var tetEventDialogPage by remember { mutableStateOf<ColoringPage?>(null) }
     var showDailyQuestDialog by remember { mutableStateOf(false) }
     var showProfileSwitcher by remember { mutableStateOf(false) }
     val todayIso = remember(settings.dailyQuestDate) { DailyQuestManager.currentDateIso() }
+    val tetWindow = remember(todayIso, settings.previewTetEvent) {
+        TetEventManager.eventWindow(previewOverride = settings.previewTetEvent)
+    }
     val activeProfile = KidProfile.fromId(settings.activeProfileId)
     val lang = settings.language
     val isToddler = settings.ageMode == AgeMode.TODDLER_2_4
@@ -142,7 +151,14 @@ fun HomeScreen(
         settings.unlockedSpecialPageIds,
         settings.forceUnlockedPageIds,
         settings.bonusPuzzlePieces,
-        settings.unlockAllPages
+        settings.unlockAllPages,
+        settings.previewTetEvent,
+        settings.mixedColorsCount,
+        settings.questWinsCount,
+        settings.colorByNumberWinsCount,
+        settings.stickerUsedCount,
+        settings.dailyRewardClaimedDate,
+        settings.starKeys
     ) {
         val raw = when (selectedCategory) {
             PageCategory.ALL -> ColoringPagesRepository.pages
@@ -156,11 +172,14 @@ fun HomeScreen(
             when (val status = PageUnlockManager.unlockStatus(page, settings)) {
                 is UnlockStatus.SpecialPuzzle -> if (status.readyToAssemble) 0 else 4
                 UnlockStatus.Unlocked -> when {
+                    page.category == PageCategory.TET_DONG_HO -> 1
                     PageUnlockManager.isSpecialPage(page.id) -> 1
                     PageUnlockManager.isMilestonePage(page.id) -> 2
                     else -> 3
                 }
+                is UnlockStatus.TetQuestLocked -> 4
                 is UnlockStatus.NeedCategoryCompletions -> 5
+                is UnlockStatus.SeasonalEventClosed -> 6
             }
         }
     }
@@ -569,6 +588,8 @@ fun HomeScreen(
                     PageCategory.FAVORITES -> Icons.Rounded.Favorite
                     PageCategory.ANIMALS -> Icons.Rounded.Pets
                     PageCategory.VIETNAM -> Icons.Rounded.Star
+                    PageCategory.ZODIAC -> Icons.Rounded.EmojiEvents
+                    PageCategory.TET_DONG_HO -> Icons.Rounded.Celebration
                     PageCategory.VEHICLES -> Icons.Rounded.RocketLaunch
                     PageCategory.NATURE -> Icons.Rounded.Park
                     PageCategory.LETTERS_NUMBERS -> Icons.Rounded.Abc
@@ -648,6 +669,56 @@ fun HomeScreen(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
+
+        if (selectedCategory == PageCategory.TET_DONG_HO || tetWindow.isOpen) {
+            val dateFmt = remember { DateTimeFormatter.ofPattern("dd/MM") }
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (tetWindow.isOpen) Color(0xFFFFF3CD) else Color(0xFFFFECEE),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                    .border(
+                        1.5.dp,
+                        if (tetWindow.isOpen) Color(0xFFFF9800) else Color(0xFFEF9A9A),
+                        RoundedCornerShape(16.dp)
+                    )
+                    .clickable {
+                        onPlaySoundPop()
+                        selectedCategory = PageCategory.TET_DONG_HO
+                    }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(text = "🏮", fontSize = 18.sp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (tetWindow.isOpen) {
+                            val previewNote = if (tetWindow.isPreviewMode) {
+                                lang.primary(" (Xem thử)", " (Preview)")
+                            } else ""
+                            lang.primary(
+                                "Sự kiện Tết & Đông Hồ đang mở$previewNote · Ngày ${tetWindow.dayIndex}/20 · Hoàn thành nhiệm vụ để mở khóa!",
+                                "Tet & Dong Ho Event Open$previewNote · Day ${tetWindow.dayIndex}/20 · Complete missions to unlock!"
+                            )
+                        } else {
+                            lang.primary(
+                                "Sự kiện Tết ${tetWindow.lunarYear}: Mở 20 ngày (${tetWindow.openStartDate.format(dateFmt)}–${tetWindow.openEndInclusive.format(dateFmt)}) · Còn ${tetWindow.daysUntilOpen} ngày!",
+                                "Tet ${tetWindow.lunarYear} Event: Opens 20 days (${tetWindow.openStartDate.format(dateFmt)}–${tetWindow.openEndInclusive.format(dateFmt)}) · In ${tetWindow.daysUntilOpen} days!"
+                            )
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (tetWindow.isOpen) Color(0xFF8D4000) else Color(0xFF9F1239),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
 
         // Vibrant Storybook Coloring Grid
         if (filteredPages.isEmpty() && selectedCategory == PageCategory.FAVORITES) {
@@ -735,11 +806,61 @@ fun HomeScreen(
                                     )
                                     missionLockedDialogPage = page
                                 }
+                                is UnlockStatus.SeasonalEventClosed -> {
+                                    onPlaySoundPop()
+                                    onSpeakLockedHint(
+                                        "Sự kiện Tết Nguyên Đán còn ${status.window.daysUntilOpen} ngày nữa mới mở nhé!",
+                                        "Lunar New Year event opens in ${status.window.daysUntilOpen} days!"
+                                    )
+                                    tetEventDialogPage = page
+                                }
+                                is UnlockStatus.TetQuestLocked -> {
+                                    onPlaySoundPop()
+                                    onSpeakLockedHint(
+                                        "Hoàn thành nhiệm vụ Tết để mở bức ${page.titleVi}!",
+                                        "Complete the Tet mission to unlock ${page.titleEn}!"
+                                    )
+                                    tetEventDialogPage = page
+                                }
                             }
                         }
                     )
                 }
             }
+        }
+    }
+
+    tetEventDialogPage?.let { tetPage ->
+        val st = PageUnlockManager.unlockStatus(tetPage, settings)
+        val reqs = (st as? UnlockStatus.TetQuestLocked)?.requirements
+        val win = when (st) {
+            is UnlockStatus.TetQuestLocked -> st.window
+            is UnlockStatus.SeasonalEventClosed -> st.window
+            else -> tetWindow
+        }
+        if (st is UnlockStatus.Unlocked) {
+            tetEventDialogPage = null
+        } else {
+            TetEventDialog(
+                page = tetPage,
+                window = win,
+                requirements = reqs,
+                suggestedPage = PageUnlockManager.suggestedPageToUnlock(PageCategory.TET_DONG_HO, settings),
+                language = lang,
+                onGoColorSuggested = { nextPage ->
+                    tetEventDialogPage = null
+                    onSelectPage(nextPage)
+                },
+                onOpenColorLab = {
+                    tetEventDialogPage = null
+                    onOpenColorLab()
+                },
+                onOpenDailyQuest = {
+                    tetEventDialogPage = null
+                    showDailyQuestDialog = true
+                },
+                onDismiss = { tetEventDialogPage = null }
+            )
         }
     }
 
@@ -1026,7 +1147,9 @@ private fun StorybookPageCard(
                 val imgAlpha = when (unlockStatus) {
                     UnlockStatus.Unlocked -> 1f
                     is UnlockStatus.SpecialPuzzle -> if (unlockStatus.readyToAssemble) 0.56f else 0.30f
+                    is UnlockStatus.TetQuestLocked -> 0.40f
                     is UnlockStatus.NeedCategoryCompletions -> 0.34f
+                    is UnlockStatus.SeasonalEventClosed -> 0.24f
                 }
                 val loadedThumb = thumbBitmap
                 if (loadedThumb != null) {
@@ -1259,6 +1382,84 @@ private fun StorybookPageCard(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1
+                            )
+                        }
+                    }
+                } else if (unlockStatus is UnlockStatus.SeasonalEventClosed) {
+                    Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xF5FFF5F5)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                tint = Color(0xFFC62828),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(5.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xEB9F1239)
+                        ) {
+                            Text(
+                                text = language.primary(
+                                    "Mở sau ${unlockStatus.window.daysUntilOpen} ngày",
+                                    "In ${unlockStatus.window.daysUntilOpen}d"
+                                ),
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else if (unlockStatus is UnlockStatus.TetQuestLocked) {
+                    val doneCount = unlockStatus.requirements.count { it.isDone }
+                    val totalCount = unlockStatus.requirements.size
+                    Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xF5FFF8E1)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Celebration,
+                                contentDescription = null,
+                                tint = Color(0xFFD32F2F),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(5.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xEBC62828)
+                        ) {
+                            Text(
+                                text = language.primary(
+                                    "Nhiệm vụ $doneCount/$totalCount",
+                                    "Quest $doneCount/$totalCount"
+                                ),
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

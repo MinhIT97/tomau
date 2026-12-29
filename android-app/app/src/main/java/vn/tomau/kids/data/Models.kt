@@ -14,6 +14,17 @@ enum class AppLanguage {
     BILINGUAL
 }
 
+enum class VoiceStyle(
+    val labelVi: String,
+    val labelEn: String,
+    val rate: Float,
+    val pitch: Float
+) {
+    NATURAL("Tự nhiên", "Natural", 0.96f, 1.00f),
+    GENTLE("Chậm dịu", "Gentle", 0.85f, 1.01f),
+    PLAYFUL("Vui tươi", "Playful", 1.02f, 1.05f)
+}
+
 enum class StudioPlayMode(val labelVi: String, val labelEn: String) {
     FREE("Tự do", "Free"),
     COLOR_QUEST("Tìm & Tô", "Find & Color"),
@@ -107,6 +118,8 @@ enum class PageCategory(val labelVi: String, val labelEn: String) {
     FAVORITES("Yêu thích", "Favorites"),
     ANIMALS("Động vật", "Animals"),
     VIETNAM("Việt Nam", "Vietnam"),
+    ZODIAC("12 Con Giáp", "12 Zodiac"),
+    TET_DONG_HO("Tết & Đông Hồ", "Tet & Folk"),
     VEHICLES("Xe & Vũ trụ", "Vehicles"),
     NATURE("Thiên nhiên", "Nature"),
     LETTERS_NUMBERS("Chữ & Số", "ABC & 123")
@@ -198,6 +211,9 @@ data class AppSettings(
     val language: AppLanguage = AppLanguage.BILINGUAL,
     val soundEnabled: Boolean = true,
     val voiceEnabled: Boolean = true,
+    val voiceStyle: VoiceStyle = VoiceStyle.NATURAL,
+    val preferredViVoiceName: String = "",
+    val preferredEnVoiceName: String = "",
     val smartBumperEnabled: Boolean = true,
     val eyeRestMinutes: Int = 20,
     val customMixedColors: List<ColorItem> = emptyList(),
@@ -213,6 +229,7 @@ data class AppSettings(
     val stickerUsedCount: Int = 0,
     val unlockedSpecialPageIds: Set<String> = emptySet(),
     val unlockAllPages: Boolean = false,
+    val previewTetEvent: Boolean = false,
     val starKeys: Int = 0,
     val bonusPuzzlePieces: Map<String, Int> = emptyMap(),
     val forceUnlockedPageIds: Set<String> = emptySet(),

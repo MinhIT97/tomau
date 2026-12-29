@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,18 +20,30 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
+data class VoiceOptionInfo(
+    val name: String,
+    val labelVi: String,
+    val labelEn: String,
+    val isHighQuality: Boolean,
+    val isOffline: Boolean
+)
+
 /**
  * Procedural gentle sound effects (zero external assets, zero copyright risk)
- * plus optional offline TextToSpeech for Vietnamese & English vocabulary.
+ * plus enhanced offline TextToSpeech with automatic HD/neural Voice selection,
+ * natural prosody pacing, and clean text normalization for Vietnamese & English.
  */
 class SoundManager(context: Context) {
 
+    private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val toneChannel = Channel<List<Tone>>(Channel.CONFLATED)
     private var tts: TextToSpeech? = null
+    @Volatile
     private var ttsReady = false
-    private val viLocale = Locale("vi", "VN")
-    private val enLocale = Locale.US
+
+    private val viLocale = Locale.forLanguageTag("vi-VN")
+    private val enLocale = Locale.forLanguageTag("en-US")
 
     private val speechSeq = AtomicLong(0L)
     @Volatile
@@ -42,18 +55,62 @@ class SoundManager(context: Context) {
     @Volatile
     var voiceEnabled: Boolean = true
 
+    @Volatile
+    private var voiceStyle: VoiceStyle = VoiceStyle.NATURAL
+
+    @Volatile
+    private var preferredViVoiceName: String = ""
+
+    @Volatile
+    private var preferredEnVoiceName: String = ""
+
+    @Volatile
+    private var cachedViVoice: Voice? = null
+
+    @Volatile
+    private var cachedEnVoice: Voice? = null
+
+    @Volatile
+    private var activeEnginePkg: String = ""
+
     init {
         scope.launch {
             for (tones in toneChannel) {
                 playToneBlocking(tones)
             }
         }
+        initTtsEngine(preferGoogle = hasGoogleTtsInstalled())
+    }
 
+    private fun hasGoogleTtsInstalled(): Boolean = runCatching {
+        appContext.packageManager.getPackageInfo(GOOGLE_TTS_PACKAGE, 0)
+        true
+    }.getOrDefault(false)
+
+    private fun initTtsEngine(preferGoogle: Boolean) {
         runCatching {
-            tts = TextToSpeech(context.applicationContext) { status ->
-                ttsReady = status == TextToSpeech.SUCCESS
-                tts?.setSpeechRate(0.92f)
-                tts?.setPitch(1.06f)
+            val enginePkg = if (preferGoogle) GOOGLE_TTS_PACKAGE else null
+            val listener = TextToSpeech.OnInitListener { status ->
+                if (status != TextToSpeech.SUCCESS) {
+                    if (preferGoogle) {
+                        runCatching { tts?.shutdown() }
+                        tts = null
+                        initTtsEngine(preferGoogle = false)
+                    } else {
+                        ttsReady = false
+                    }
+                    return@OnInitListener
+                }
+
+                ttsReady = true
+                activeEnginePkg = enginePkg ?: (tts?.defaultEngine ?: "")
+                tts?.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                refreshSelectedVoices()
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) = Unit
 
@@ -71,7 +128,159 @@ class SoundManager(context: Context) {
                     }
                 })
             }
+
+            tts = if (enginePkg != null) {
+                TextToSpeech(appContext, listener, enginePkg)
+            } else {
+                TextToSpeech(appContext, listener)
+            }
         }
+    }
+
+    fun applyVoicePreferences(
+        style: VoiceStyle,
+        viVoiceName: String,
+        enVoiceName: String
+    ) {
+        voiceStyle = style
+        preferredViVoiceName = viVoiceName
+        preferredEnVoiceName = enVoiceName
+        if (ttsReady) {
+            refreshSelectedVoices()
+        }
+    }
+
+    private fun refreshSelectedVoices() {
+        val engine = tts ?: return
+        runCatching {
+            val voices = engine.voices.orEmpty()
+            cachedViVoice = selectBestVoice(voices, viLocale, preferredViVoiceName)
+            cachedEnVoice = selectBestVoice(voices, enLocale, preferredEnVoiceName)
+        }
+    }
+
+    private fun selectBestVoice(
+        voices: Set<Voice>,
+        targetLocale: Locale,
+        preferredName: String
+    ): Voice? {
+        val matching = voices.filter {
+            it.locale.language.equals(targetLocale.language, ignoreCase = true)
+        }
+        if (matching.isEmpty()) return null
+
+        if (preferredName.isNotBlank()) {
+            matching.firstOrNull { it.name == preferredName }?.let { return it }
+        }
+
+        return matching.maxByOrNull { voice ->
+            var score = 0
+            if (!voice.isNetworkConnectionRequired) score += 1000
+            if (voice.locale.country.equals(targetLocale.country, ignoreCase = true)) score += 200
+            score += voice.quality // QUALITY_VERY_HIGH = 500, HIGH = 400, NORMAL = 300, LOW = 200
+            val lower = voice.name.lowercase(Locale.ROOT)
+            if (lower.contains("-x-")) score += 45 // Google neural/HD voice variants
+            if (lower.contains("network") || lower.contains("legacy")) score -= 35
+            score
+        }
+    }
+
+    fun availableVoicesFor(isVietnamese: Boolean): List<VoiceOptionInfo> {
+        val engine = tts ?: return emptyList()
+        val langCode = if (isVietnamese) "vi" else "en"
+        val targetCountry = if (isVietnamese) "VN" else "US"
+        val list = runCatching {
+            engine.voices.orEmpty()
+                .filter { it.locale.language.equals(langCode, ignoreCase = true) }
+                .sortedWith(
+                    compareByDescending<Voice> { !it.isNetworkConnectionRequired }
+                        .thenByDescending { it.locale.country.equals(targetCountry, ignoreCase = true) }
+                        .thenByDescending { it.quality }
+                        .thenBy { it.name }
+                )
+        }.getOrDefault(emptyList())
+
+        return list.mapIndexed { idx, v ->
+            val hq = v.quality >= Voice.QUALITY_HIGH
+            val offline = !v.isNetworkConnectionRequired
+            val tagVi = buildString {
+                append(if (isVietnamese) "Giọng Việt ${idx + 1}" else "Giọng Anh ${idx + 1}")
+                if (v.locale.country.isNotBlank()) append(" (${v.locale.country})")
+                if (hq) append(" · HD")
+                if (!offline) append(" · Mạng")
+            }
+            val tagEn = buildString {
+                append(if (isVietnamese) "Vietnamese ${idx + 1}" else "English ${idx + 1}")
+                if (v.locale.country.isNotBlank()) append(" (${v.locale.country})")
+                if (hq) append(" · HD")
+                if (!offline) append(" · Online")
+            }
+            VoiceOptionInfo(
+                name = v.name,
+                labelVi = tagVi,
+                labelEn = tagEn,
+                isHighQuality = hq,
+                isOffline = offline
+            )
+        }
+    }
+
+    fun activeVoiceSummary(
+        isVietnamese: Boolean,
+        language: AppLanguage,
+        preferredOverride: String? = null
+    ): String {
+        val options = availableVoicesFor(isVietnamese)
+        if (!preferredOverride.isNullOrBlank()) {
+            options.find { it.name == preferredOverride }?.let {
+                return language.primary(it.labelVi, it.labelEn)
+            }
+        }
+        val selected = if (isVietnamese) cachedViVoice else cachedEnVoice
+        if (selected == null) {
+            return language.primary("Mặc định hệ thống", "System Default")
+        }
+        val found = options.find { it.name == selected.name }
+        if (found != null) {
+            return language.primary(found.labelVi, found.labelEn)
+        }
+        val hqTag = if (selected.quality >= Voice.QUALITY_HIGH) " · HD" else ""
+        return "${selected.locale.displayCountry.ifBlank { selected.locale.language }}$hqTag"
+    }
+
+    fun hasHighQualityViVoice(): Boolean {
+        val v = cachedViVoice ?: return false
+        return v.quality >= Voice.QUALITY_HIGH && !v.isNetworkConnectionRequired
+    }
+
+    fun isUsingGoogleTts(): Boolean = activeEnginePkg == GOOGLE_TTS_PACKAGE
+
+    private fun applyProsody(engine: TextToSpeech, text: String) {
+        val style = voiceStyle
+        val isShortVocab = text.length <= 18
+        val effectiveRate = if (isShortVocab) {
+            (style.rate * 0.96f).coerceIn(0.75f, 1.15f)
+        } else {
+            style.rate
+        }
+        engine.setSpeechRate(effectiveRate)
+        engine.setPitch(style.pitch)
+    }
+
+    private fun applyLanguageOrVoice(engine: TextToSpeech, isVietnamese: Boolean): Boolean {
+        val voice = if (isVietnamese) cachedViVoice else cachedEnVoice
+        if (voice != null) {
+            val res = engine.setVoice(voice)
+            if (res != TextToSpeech.ERROR &&
+                res != TextToSpeech.LANG_MISSING_DATA &&
+                res != TextToSpeech.LANG_NOT_SUPPORTED
+            ) {
+                return true
+            }
+        }
+        val fallback = if (isVietnamese) viLocale else enLocale
+        val res = engine.setLanguage(fallback)
+        return res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
     }
 
     private fun triggerPendingEnglish(utteranceId: String?) {
@@ -83,9 +292,9 @@ class SoundManager(context: Context) {
 
         val engine = tts ?: return
         runCatching {
-            val enRes = engine.setLanguage(enLocale)
-            if (enRes != TextToSpeech.LANG_MISSING_DATA && enRes != TextToSpeech.LANG_NOT_SUPPORTED) {
-                engine.playSilentUtterance(220L, TextToSpeech.QUEUE_ADD, "gap_${pending.first}")
+            if (applyLanguageOrVoice(engine, isVietnamese = false)) {
+                applyProsody(engine, pending.second)
+                engine.playSilentUtterance(320L, TextToSpeech.QUEUE_ADD, "gap_${pending.first}")
                 engine.speak(pending.second, TextToSpeech.QUEUE_ADD, null, "en_bilingual_${pending.first}")
             }
         }
@@ -143,35 +352,40 @@ class SoundManager(context: Context) {
     fun speak(viText: String, enText: String, language: AppLanguage) {
         if (!voiceEnabled || !ttsReady) return
         val engine = tts ?: return
+        val (rawVi, rawEn) = splitBilingualIfCombined(viText, enText)
+        val cleanVi = normalizeForSpeech(rawVi, isVietnamese = true)
+        val cleanEn = normalizeForSpeech(rawEn, isVietnamese = false)
+        if (cleanVi.isBlank() && cleanEn.isBlank()) return
+
         val seq = speechSeq.incrementAndGet()
         pendingBilingualEn = null
         runCatching {
             when (language) {
                 AppLanguage.VI -> {
-                    val result = engine.setLanguage(viLocale)
-                    if (result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED) {
-                        engine.speak(viText, TextToSpeech.QUEUE_FLUSH, null, "vi_word_$seq")
+                    if (cleanVi.isNotBlank() && applyLanguageOrVoice(engine, isVietnamese = true)) {
+                        applyProsody(engine, cleanVi)
+                        engine.speak(cleanVi, TextToSpeech.QUEUE_FLUSH, null, "vi_word_$seq")
                     }
                 }
 
                 AppLanguage.EN -> {
-                    val result = engine.setLanguage(enLocale)
-                    if (result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED) {
-                        engine.speak(enText, TextToSpeech.QUEUE_FLUSH, null, "en_word_$seq")
+                    if (cleanEn.isNotBlank() && applyLanguageOrVoice(engine, isVietnamese = false)) {
+                        applyProsody(engine, cleanEn)
+                        engine.speak(cleanEn, TextToSpeech.QUEUE_FLUSH, null, "en_word_$seq")
                     }
                 }
 
                 AppLanguage.BILINGUAL -> {
-                    val viRes = engine.setLanguage(viLocale)
-                    val viOk = viRes != TextToSpeech.LANG_MISSING_DATA && viRes != TextToSpeech.LANG_NOT_SUPPORTED
+                    val viOk = cleanVi.isNotBlank() && applyLanguageOrVoice(engine, isVietnamese = true)
                     if (viOk) {
-                        pendingBilingualEn = seq to enText
-                        engine.speak(viText, TextToSpeech.QUEUE_FLUSH, null, "vi_bilingual_$seq")
-                    } else {
-                        val enRes = engine.setLanguage(enLocale)
-                        if (enRes != TextToSpeech.LANG_MISSING_DATA && enRes != TextToSpeech.LANG_NOT_SUPPORTED) {
-                            engine.speak(enText, TextToSpeech.QUEUE_FLUSH, null, "en_word_$seq")
+                        if (cleanEn.isNotBlank() && cleanEn != cleanVi) {
+                            pendingBilingualEn = seq to cleanEn
                         }
+                        applyProsody(engine, cleanVi)
+                        engine.speak(cleanVi, TextToSpeech.QUEUE_FLUSH, null, "vi_bilingual_$seq")
+                    } else if (cleanEn.isNotBlank() && applyLanguageOrVoice(engine, isVietnamese = false)) {
+                        applyProsody(engine, cleanEn)
+                        engine.speak(cleanEn, TextToSpeech.QUEUE_FLUSH, null, "en_word_$seq")
                     }
                 }
             }
@@ -257,6 +471,41 @@ class SoundManager(context: Context) {
         } finally {
             runCatching { track?.stop() }
             runCatching { track?.release() }
+        }
+    }
+
+    companion object {
+        const val GOOGLE_TTS_PACKAGE = "com.google.android.tts"
+
+        private val EMOJI_OR_SYMBOL_REGEX = Regex("""[\p{So}\p{Cs}]+""")
+        private val MULTI_SPACE_REGEX = Regex("""\s{2,}""")
+        private val SPACE_BEFORE_PUNCT_REGEX = Regex("""\s+([,.;!?])""")
+
+        fun splitBilingualIfCombined(viText: String, enText: String): Pair<String, String> {
+            val trimmedVi = viText.trim()
+            val trimmedEn = enText.trim()
+            if (trimmedVi == trimmedEn && trimmedVi.contains(" · ")) {
+                val parts = trimmedVi.split(" · ", limit = 2)
+                if (parts.size == 2) {
+                    return parts[0].trim() to parts[1].trim()
+                }
+            }
+            return trimmedVi to trimmedEn
+        }
+
+        fun normalizeForSpeech(raw: String, isVietnamese: Boolean): String {
+            var s = raw.trim()
+            if (s.isEmpty()) return ""
+            s = s.replace("★", if (isVietnamese) " sao" else " stars")
+            s = s.replace(" · ", ", ")
+                .replace("·", ", ")
+                .replace(" – ", ", ")
+                .replace(" — ", ", ")
+                .replace("/", ", ")
+            s = EMOJI_OR_SYMBOL_REGEX.replace(s, " ")
+            s = SPACE_BEFORE_PUNCT_REGEX.replace(s, "$1")
+            s = MULTI_SPACE_REGEX.replace(s, " ")
+            return s.trim().trimEnd(',', ';')
         }
     }
 }

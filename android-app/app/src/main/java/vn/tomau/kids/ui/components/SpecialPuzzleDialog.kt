@@ -25,10 +25,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -58,9 +62,13 @@ import androidx.compose.ui.window.Dialog
 import vn.tomau.kids.data.AppLanguage
 import vn.tomau.kids.data.ColoringPage
 import vn.tomau.kids.data.PageCategory
+import vn.tomau.kids.data.TetEventWindow
+import vn.tomau.kids.data.TetQuestAction
+import vn.tomau.kids.data.TetQuestRequirement
 import vn.tomau.kids.data.pick
 import vn.tomau.kids.data.primary
 import vn.tomau.kids.ui.theme.KidColors
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun SpecialPuzzleDialog(
@@ -559,6 +567,303 @@ fun MissionLockedDialog(
                 ) {
                     Text(
                         text = language.primary("Để sau", "Later"),
+                        color = KidColors.InkSlate,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TetEventDialog(
+    page: ColoringPage,
+    window: TetEventWindow,
+    requirements: List<TetQuestRequirement>?,
+    suggestedPage: ColoringPage?,
+    language: AppLanguage,
+    onGoColorSuggested: (ColoringPage) -> Unit,
+    onOpenColorLab: () -> Unit,
+    onOpenDailyQuest: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val dateFmt = remember { DateTimeFormatter.ofPattern("dd/MM/yyyy") }
+    val isSeasonalClosed = requirements == null || !window.isOpen
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = KidColors.PaperCream,
+            shadowElevation = 14.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(3.dp, Color(0xFFD32F2F), RoundedCornerShape(28.dp))
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSeasonalClosed) Color(0xFFFFEBEE) else Color(0xFFFFF3CD)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (isSeasonalClosed) Icons.Rounded.CalendarMonth else Icons.Rounded.Celebration,
+                            contentDescription = null,
+                            tint = Color(0xFFC62828),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = if (isSeasonalClosed) {
+                                language.primary("SỰ KIỆN TẾT NGUYÊN ĐÁN", "LUNAR NEW YEAR EVENT")
+                            } else {
+                                val previewTag = if (window.isPreviewMode) " · ${language.primary("Xem thử", "Preview")}" else ""
+                                language.primary(
+                                    "TẾT ĐANG MỞ · CÒN ${window.daysRemainingOpen}/20 NGÀY$previewTag",
+                                    "TET OPEN · ${window.daysRemainingOpen}/20 DAYS LEFT$previewTag"
+                                )
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFFB71C1C)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Box(
+                    modifier = Modifier
+                        .size(116.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(page.cardTintColor)
+                        .border(2.dp, page.accentColor, RoundedCornerShape(20.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (page.previewResId != 0) {
+                        Image(
+                            painter = painterResource(id = page.previewResId),
+                            contentDescription = page.titleVi,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(if (isSeasonalClosed) 0.30f else 0.45f)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color.White),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isSeasonalClosed) Icons.Rounded.CalendarMonth else Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = Color(0xFFC62828),
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = language.pick(page.titleVi, page.titleEn),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = KidColors.InkSlate,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                if (isSeasonalClosed) {
+                    val justClosed = window.justClosedDaysAgo
+                    Text(
+                        text = if (justClosed != null) {
+                            language.pick(
+                                "Sự kiện Tết vừa khép lại sau 20 ngày mở! Hẹn bé quay lại ở mùa Tết tiếp theo sau ${window.daysUntilOpen} ngày nữa.",
+                                "The 20-day Tet event just closed! See you next Lunar New Year in ${window.daysUntilOpen} days."
+                            )
+                        } else {
+                            language.pick(
+                                "Bộ tranh Tết & Đông Hồ chỉ mở trong 20 ngày (bắt đầu trước Mùng 1 Tết 10 ngày). Còn ${window.daysUntilOpen} ngày nữa sẽ mở!",
+                                "Tet & Dong Ho pages open for 20 days starting 10 days before Lunar New Year. Opens in ${window.daysUntilOpen} days!"
+                            )
+                        },
+                        fontSize = 13.sp,
+                        color = KidColors.MutedInk,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFFFFF5E6),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, Color(0xFFFFCC80), RoundedCornerShape(16.dp))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = language.primary(
+                                    "🗓 Mùng 1 Tết ${window.lunarYear}: ${window.tetDate.format(dateFmt)}",
+                                    "🗓 Lunar New Year ${window.lunarYear}: ${window.tetDate.format(dateFmt)}"
+                                ),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = KidColors.InkSlate
+                            )
+                            Text(
+                                text = language.primary(
+                                    "🔓 Thời gian mở (20 ngày): ${window.openStartDate.format(dateFmt)} – ${window.openEndInclusive.format(dateFmt)}",
+                                    "🔓 Open window (20 days): ${window.openStartDate.format(dateFmt)} – ${window.openEndInclusive.format(dateFmt)}"
+                                ),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0E6E46)
+                            )
+                            Text(
+                                text = language.primary(
+                                    "🔒 Tự động đóng lại ngày: ${window.closeDate.format(dateFmt)}",
+                                    "🔒 Closes on: ${window.closeDate.format(dateFmt)}"
+                                ),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFB71C1C)
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = language.pick(
+                            "Hoàn thành đủ các nhiệm vụ bên dưới để mở khóa bức tranh Tết đặc sắc này:",
+                            "Complete the creative missions below to unlock this festive page:"
+                        ),
+                        fontSize = 12.sp,
+                        color = KidColors.MutedInk,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        requirements!!.forEach { req ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (req.isDone) Color(0xFFE7FAEF) else Color.White,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(
+                                        1.5.dp,
+                                        if (req.isDone) KidColors.Leaf else Color(0xFFE5DAC8),
+                                        RoundedCornerShape(14.dp)
+                                    )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = language.primary(req.titleVi, req.titleEn),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = KidColors.InkSlate,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    if (req.isDone) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = null,
+                                            tint = KidColors.Leaf,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    } else {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = Color(0xFFFFECE8)
+                                        ) {
+                                            Text(
+                                                text = "${req.currentCount}/${req.targetCount}",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color(0xFFC62828),
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val nextReq = requirements.firstOrNull { !it.isDone }
+                    if (nextReq != null) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        val (btnLabel, btnIcon, onAction) = when (nextReq.action) {
+                            TetQuestAction.MIX_COLOR -> Triple(
+                                language.primary("Mở Phòng Pha Màu Ngay", "Open Color Lab"),
+                                Icons.Rounded.Science,
+                                { onOpenColorLab() }
+                            )
+                            TetQuestAction.OPEN_DAILY_QUEST -> Triple(
+                                language.primary("Mở Thử Thách Hôm Nay", "Open Daily Quests"),
+                                Icons.Rounded.WbSunny,
+                                { onOpenDailyQuest() }
+                            )
+                            TetQuestAction.PLAY_STUDIO_QUEST,
+                            TetQuestAction.PLAY_COLOR_BY_NUMBER,
+                            TetQuestAction.USE_STICKERS,
+                            TetQuestAction.COLOR_PAGE -> Triple(
+                                language.primary("Đi Làm Nhiệm Vụ Ngay", "Go Complete Mission"),
+                                Icons.Rounded.Brush,
+                                {
+                                    if (suggestedPage != null) {
+                                        onGoColorSuggested(suggestedPage)
+                                    } else {
+                                        onDismiss()
+                                    }
+                                }
+                            )
+                        }
+                        Button(
+                            onClick = onAction,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Icon(btnIcon, contentDescription = null, tint = Color.White)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = btnLabel,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = language.primary("Đóng", "Close"),
                         color = KidColors.InkSlate,
                         fontWeight = FontWeight.Bold
                     )
